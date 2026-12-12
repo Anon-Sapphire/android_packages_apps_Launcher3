@@ -71,8 +71,10 @@ public class ClipIconView extends View implements ClipPathView {
 
     private boolean mIsAdaptiveIcon = false;
     private boolean mIsFolderIcon = false;
+    private boolean mAllowScaleDown;
 
     private ValueAnimator mRevealAnimator;
+    private boolean mAnimationReversed;
 
     private final Rect mStartRevealRect = new Rect();
     private final Rect mEndRevealRect = new Rect();
@@ -106,6 +108,14 @@ public class ClipIconView extends View implements ClipPathView {
     public void setTaskViewArtist(TaskViewArtist taskViewArtist) {
         mTaskViewArtist = taskViewArtist;
         invalidate();
+    }
+
+    public void setAnimationReversed(boolean reversed) {
+        mAnimationReversed = reversed;
+    }
+
+    public void setAllowScaleDown(boolean allow) {
+        mAllowScaleDown = allow;
     }
 
     /**
@@ -146,9 +156,10 @@ public class ClipIconView extends View implements ClipPathView {
         container.setTranslationY(dY);
 
         float minSize = Math.min(lp.width, lp.height);
+        float minScale = mAllowScaleDown && !isOpening ? 0.9f : 1f;
         float scaleX = rect.width() / minSize;
         float scaleY = rect.height() / minSize;
-        float scale = Math.max(1f, Math.min(scaleX, scaleY));
+        float scale = Math.max(minScale, Math.min(scaleX, scaleY));
         if (mTaskViewArtist != null) {
             mTaskViewArtist.taskViewDrawWidth = lp.width;
             mTaskViewArtist.taskViewDrawHeight = lp.height;
@@ -195,7 +206,8 @@ public class ClipIconView extends View implements ClipPathView {
                 endReveal();
                 setClipPath(null);
             } else if ((!isOpening || Flags.enableLauncherIconShapes())
-                    && progress >= shapeProgressStart) {
+                    && (progress >= shapeProgressStart
+                            || (mAnimationReversed && mRevealAnimator != null))) {
                 if (mRevealAnimator == null) {
                     ShapeDelegate shape;
                     if (Flags.enableLauncherIconShapes()) {
@@ -414,6 +426,7 @@ public class ClipIconView extends View implements ClipPathView {
     }
 
     void recycle() {
+        mAllowScaleDown = false;
         setBackground(null);
         mIsAdaptiveIcon = false;
         mIsFolderIcon = false;
@@ -425,6 +438,7 @@ public class ClipIconView extends View implements ClipPathView {
             mRevealAnimator.cancel();
         }
         mRevealAnimator = null;
+        mAnimationReversed = false;
         mTaskCornerRadius = 0;
         mOutline.setEmpty();
         mTaskViewArtist = null;

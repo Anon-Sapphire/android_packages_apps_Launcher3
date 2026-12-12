@@ -136,6 +136,9 @@ internal fun HomeScreen(
                 titleRes = R.string.auto_add_shortcuts_label,
                 summaryRes = R.string.auto_add_shortcuts_description,
             )
+            com.android.quickstep.cos.CosComposeSettings.rows(
+                androidx.compose.runtime.currentComposer
+            )
         }
         if (googleSearchVisible) {
             item {

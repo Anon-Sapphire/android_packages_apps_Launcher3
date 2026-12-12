@@ -1,0 +1,159 @@
+/*
+ * Copyright (C) 2026 AxionOS
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package com.android.quickstep.cos;
+
+import android.app.ActivityThread;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Process;
+import android.os.SystemProperties;
+
+import androidx.preference.Preference;
+import androidx.preference.PreferenceFragmentCompat;
+import androidx.preference.PreferenceGroup;
+import androidx.preference.PreferenceScreen;
+
+import com.android.axion.preference.AxSwitchPreference;
+
+/**
+ * Launcher settings switches for the ColorOS animations (Home screen page).
+ *
+ * The launcher cannot set persist.sys properties, so the switches live in device protected
+ * shared preferences (readable before the first unlock). Until a switch is used, the old
+ * properties decide, so the KernelSU module action keeps working as a default.
+ */
+public final class CosSettings {
+
+    public static final String KEY_APP = "pref_cos_app_animations";
+    public static final String KEY_UNLOCK = "pref_cos_unlock_animation";
+    public static final String KEY_DOCK = "pref_dock_background";
+    public static final String KEY_PRESS = "pref_icon_press_feedback";
+
+    private static final String PREFS = "cos_animations";
+    private static final String PROP_UNLOCK = "persist.sys.ax.unlock_anim";
+    private static final String SCREEN_HOME = "settings_screen_home";
+
+    private static volatile SharedPreferences sPrefs;
+    // Read on every icon press, so kept in memory.
+    private static volatile Boolean sPress;
+
+    private CosSettings() { }
+
+    private static SharedPreferences prefs(Context context) {
+        SharedPreferences prefs = sPrefs;
+        if (prefs == null) {
+            Context app = context.getApplicationContext();
+            if (app == null) app = context;
+            prefs = app.createDeviceProtectedStorageContext()
+                    .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            sPrefs = prefs;
+        }
+        return prefs;
+    }
+
+    /** Whether the ColorOS app open / close / back / home motion is on. */
+    public static boolean appAnimations(Context context) {
+        boolean def = SystemProperties.getBoolean(CosAppAnimation.PROP_ENABLED, false);
+        if (context == null) return def;
+        return prefs(context).getBoolean(KEY_APP, def);
+    }
+
+    /** Whether the ColorOS home reveal after unlocking is on. */
+    public static boolean unlockAnimation() {
+        boolean def = SystemProperties.getBoolean(PROP_UNLOCK, true);
+        Context context = ActivityThread.currentApplication();
+        if (context == null) return def;
+        return prefs(context).getBoolean(KEY_UNLOCK, def);
+    }
+
+    /** Whether the translucent dock panel is on (default on). */
+    public static boolean dockBackground(Context context) {
+        if (context == null) return true;
+        return prefs(context).getBoolean(KEY_DOCK, true);
+    }
+
+    /** Whether icons sink and spring back when pressed (default on). */
+    public static boolean iconPressFeedback(Context context) {
+        Boolean press = sPress;
+        if (press == null) {
+            press = context == null || prefs(context).getBoolean(KEY_PRESS, true);
+            sPress = press;
+        }
+        return press;
+    }
+
+    /** Saves the icon press switch; the next press uses it. */
+    public static void setIconPressFeedback(Context context, boolean on) {
+        prefs(context).edit().putBoolean(KEY_PRESS, on).commit();
+        sPress = on;
+    }
+
+    /** Saves the dock panel switch and applies it right away. */
+    public static void setDockBackground(Context context, boolean on) {
+        prefs(context).edit().putBoolean(KEY_DOCK, on).commit();
+        com.android.launcher3.AxDockBackground.refreshAll();
+    }
+
+    /** Saves the app animation switch and restarts the home screen to apply it. */
+    public static void setAppAnimations(Context context, boolean on) {
+        prefs(context).edit().putBoolean(KEY_APP, on).commit();
+        // The transition manager reads the switch once, when the launcher is created.
+        new Handler(Looper.getMainLooper()).postDelayed(
+                () -> Process.killProcess(Process.myPid()), 400);
+    }
+
+    /** Saves the unlock animation switch (read on every unlock). */
+    public static void setUnlockAnimation(Context context, boolean on) {
+        prefs(context).edit().putBoolean(KEY_UNLOCK, on).commit();
+    }
+
+    /** Adds the switches to the launcher's Home screen settings page. */
+    public static void addTo(PreferenceFragmentCompat fragment) {
+        Context context = fragment.getContext();
+        PreferenceScreen screen = fragment.getPreferenceScreen();
+        if (context == null || screen == null) return;
+        PreferenceGroup home = SCREEN_HOME.equals(screen.getKey())
+                ? screen : (PreferenceGroup) screen.findPreference(SCREEN_HOME);
+        if (home == null || home.findPreference(KEY_APP) != null) return;
+
+        add(home, context, KEY_APP, "ColorOS app animations",
+                "Open, close, back and home motion from ColorOS. The home screen restarts.",
+                appAnimations(context), true);
+        add(home, context, KEY_UNLOCK, "ColorOS unlock animation",
+                "Home screen reveal after unlocking",
+                unlockAnimation(), false);
+        add(home, context, KEY_DOCK, "Dock background",
+                "Translucent panel behind the dock icons",
+                dockBackground(context), false);
+        add(home, context, KEY_PRESS, "Icon press effect",
+                "Icons sink when held and spring back when released",
+                iconPressFeedback(context), false);
+    }
+
+    private static void add(PreferenceGroup group, Context context, String key, String title,
+            String summary, boolean checked, boolean restart) {
+        AxSwitchPreference pref = new AxSwitchPreference(context);
+        pref.setKey(key);
+        pref.setPersistent(false);
+        pref.setTitle(title);
+        pref.setSummary(summary);
+        pref.setChecked(checked);
+        pref.setOnPreferenceChangeListener((Preference p, Object value) -> {
+            if (KEY_DOCK.equals(key)) {
+                setDockBackground(context, (Boolean) value);
+            } else if (KEY_PRESS.equals(key)) {
+                setIconPressFeedback(context, (Boolean) value);
+            } else if (restart) {
+                setAppAnimations(context, (Boolean) value);
+            } else {
+                setUnlockAnimation(context, (Boolean) value);
+            }
+            return true;
+        });
+        group.addPreference(pref);
+    }
+}

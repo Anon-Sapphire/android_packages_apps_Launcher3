@@ -147,6 +147,9 @@ import com.android.launcher3.util.TraceHelper;
 import com.android.launcher3.util.VibratorWrapper;
 import com.android.quickstep.GestureState.GestureEndTarget;
 import com.android.quickstep.RemoteTargetGluer.RemoteTargetHandle;
+import com.android.quickstep.cos.CosAppAnimation;
+import com.android.quickstep.cos.CosHomeSnapshot;
+import com.android.quickstep.cos.PendingAppLaunch;
 import com.android.quickstep.util.ActiveGestureErrorDetector;
 import com.android.quickstep.util.ActiveGestureLog;
 import com.android.quickstep.util.ActiveGestureProtoLogProxy;
@@ -191,6 +194,7 @@ import kotlin.Unit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.lang.ref.WeakReference;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -326,6 +330,12 @@ public abstract class AbsSwipeUpHandler<
     protected TaskAnimationManager mTaskAnimationManager;
     // Either RectFSpringAnim (if animating home) or ObjectAnimator (from mCurrentShift) otherwise
     private RunningWindowAnim[] mRunningWindowAnim;
+    // ColorOS: close-to-home flight that a new launch can run in parallel with.
+    private RectFSpringAnim mCosHomeFlight;
+    private boolean mHomeAnimDetachedFromWindow;
+    private final PendingAppLaunch mHomeFlightLaunch = new PendingAppLaunch();
+    private static WeakReference<AbsSwipeUpHandler<?, ?, ?>> sHomeFlight =
+            new WeakReference<>(null);
     // Possible second animation running at the same time as mRunningWindowAnim
     private Animator mParallelRunningAnim;
     private boolean mIsMotionPaused;
@@ -419,7 +429,10 @@ public abstract class AbsSwipeUpHandler<
                     }
                     return mRecentsView.getPagedViewOrientedState().getRecentsActivityRotation();
                 }, inputConsumer, /* onTouchDownCallback = */ () -> {
-                    endRunningWindowAnim(mGestureState.getEndTarget() == HOME /* cancel */);
+                    if (mCosHomeFlight == null || !mCosHomeFlight.isRunning()
+                            || mGestureState.getEndTarget() != HOME) {
+                        endRunningWindowAnim(mGestureState.getEndTarget() == HOME /* cancel */);
+                    }
                     endLauncherTransitionController();
                 }, new InputProxyHandlerFactory(mContainerInterface, mGestureState));
         mTaskAnimationManager = taskAnimationManager;
@@ -1130,6 +1143,9 @@ public abstract class AbsSwipeUpHandler<
     @Override
     public void onRecentsAnimationCanceled(HashMap<Integer, ThumbnailData> thumbnailDatas) {
         ActiveGestureProtoLogProxy.logAbsSwipeUpHandlerOnRecentsAnimationCanceled();
+        if (thumbnailDatas == null || thumbnailDatas.isEmpty()) {
+            detachHomeAnimationFromWindow();
+        }
         mContextInitListener.unregister("AbsSwipeUpHandler.onRecentsAnimationCanceled");
         mStateCallback.setStateOnUiThread(STATE_GESTURE_CANCELLED | STATE_HANDLER_INVALIDATED);
         // Defer clearing the controller and the targets until after we've updated the state
@@ -1141,6 +1157,120 @@ public abstract class AbsSwipeUpHandler<
         if (!mGestureState.useSyntheticRecentsTransition()) {
             maybeHandleUnfinishedTaskLaunch("onRecentsAnimationCanceled");
         }
+        if (mHomeFlightLaunch.hasPendingLaunch()) runHomeFlightLaunches();
+    }
+
+    /**
+     * ColorOS: if a close-to-home flight is running, finishes the recents animation early so
+     * {@code launch} can start while the flight continues on a snapshot.
+     */
+    @UiThread
+    public static boolean finishHomeFlightForLaunch(@NonNull Runnable launch) {
+        return finishHomeFlightForLaunch(launch, () -> { });
+    }
+
+    @UiThread
+    public static boolean finishHomeFlightForLaunch(@NonNull Runnable launch,
+            @NonNull Runnable onSuperseded) {
+        AbsSwipeUpHandler<?, ?, ?> handler = sHomeFlight.get();
+        return handler != null && handler.finishHomeFlightEarly(launch, onSuperseded);
+    }
+
+    private boolean finishHomeFlightEarly(Runnable launch, Runnable onSuperseded) {
+        if (mHomeFlightLaunch.hasPendingLaunch()) {
+            mHomeFlightLaunch.set(launch, onSuperseded);
+            return true;
+        }
+        if (!CosAppAnimation.isEnabled(mContext) || mRecentsAnimationController == null
+                || mGestureState.getEndTarget() != HOME
+                || mCosHomeFlight == null || !mCosHomeFlight.isRunning()
+                || mCosHomeAnimationRunner == null || mIsSwipingPipToHome
+                || !mStateCallback.hasStates(STATE_GESTURE_COMPLETED)
+                || mStateCallback.hasStates(STATE_CURRENT_TASK_FINISHED)
+                || mStateCallback.hasStates(STATE_HANDLER_INVALIDATED)) {
+            return false;
+        }
+        mRecentsAnimationController.setWillFinishToHome(true);
+        mHomeFlightLaunch.set(launch, onSuperseded);
+        mStateCallback.runOnceAtState(STATE_CURRENT_TASK_FINISHED, this::runHomeFlightLaunches);
+        if (!mHomeAnimDetachedFromWindow && !flyHomeSnapshot()) {
+            mCosHomeFlight.end();
+            return true;
+        }
+        detachHomeAnimationFromWindow();
+        mCosHomeAnimationRunner.finishHomeAnimation();
+        mGestureState.setState(STATE_RECENTS_SCROLLING_FINISHED);
+        mGestureState.setState(STATE_END_TARGET_ANIMATION_FINISHED);
+        return true;
+    }
+
+    private void runHomeFlightLaunches() {
+        MAIN_EXECUTOR.getHandler().post(() -> {
+            if (mParallelRunningAnim != null) mParallelRunningAnim.end();
+            if (sHomeFlight.get() == this) sHomeFlight.clear();
+            mHomeFlightLaunch.execute();
+        });
+    }
+
+    private boolean flyHomeSnapshot() {
+        RectFSpringAnim spring = mCosHomeFlight;
+        SpringAnimationRunner runner = mCosHomeAnimationRunner;
+        if (spring == null || !spring.isRunning() || mContainer == null
+                || !mContainer.getDragLayer().isAttachedToWindow()
+                || runner == null || mRemoteTargetHandles == null
+                || mRemoteTargetHandles.length != 1 || mIsSwipingPipToHome
+                || !mStateCallback.hasStates(STATE_GESTURE_COMPLETED)) {
+            return false;
+        }
+        int taskId = mGestureState.getTopRunningTaskId();
+        RemoteAnimationTargets targets =
+                mRemoteTargetHandles[0].getTransformParams().getTargetSet();
+        RemoteAnimationTarget target = targets == null ? null : targets.findTask(taskId);
+        if (target == null) return false;
+
+        ThumbnailData snapshot = mTaskSnapshotCache.get(taskId);
+        if (snapshot == null) {
+            snapshot = mRecentsAnimationController.screenshotTask(taskId);
+            if (snapshot != null) mTaskSnapshotCache.put(taskId, snapshot);
+        }
+        android.graphics.Bitmap bitmap = snapshot == null ? null : snapshot.getThumbnail();
+        int rotation = mRemoteTargetHandles[0].getTaskViewSimulator().getOrientationState()
+                .getDisplayRotation();
+        int launcherRotation = mRemoteTargetHandles[0].getTaskViewSimulator()
+                .getOrientationState().getRecentsActivityRotation();
+        if (bitmap == null || bitmap.isRecycled() || launcherRotation != rotation
+                || (snapshot.rotation != android.app.WindowConfiguration.ROTATION_UNDEFINED
+                        && snapshot.rotation != rotation)) {
+            return false;
+        }
+        Rect bounds = target.startBounds == null ? target.screenSpaceBounds : target.startBounds;
+        if (bounds == null || bounds.isEmpty()) return false;
+        CosHomeSnapshot view = runner.createSnapshot(bitmap, bounds);
+        if (view == null) return false;
+        view.attachTo(mContainer.getDragLayer());
+        RECENTS_CONTAINER container = mContainer;
+        Runnable onDestroy = spring::end;
+        container.addEventCallback(EVENT_DESTROYED, onDestroy);
+        spring.addAnimatorListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                view.remove();
+                container.removeEventCallback(EVENT_DESTROYED, onDestroy);
+            }
+        });
+        return true;
+    }
+
+    private void detachHomeAnimationFromWindow() {
+        if (mCosHomeFlight == null || !mCosHomeFlight.isRunning()
+                || mGestureState.getEndTarget() != HOME || mIsSwipingPipToHome
+                || !mStateCallback.hasStates(STATE_GESTURE_COMPLETED)
+                || mRemoteTargetHandles == null) return;
+        mHomeAnimDetachedFromWindow = true;
+        for (RemoteTargetHandle handle : mRemoteTargetHandles) {
+            if (handle != null) handle.getTransformParams().detachForParallelAnimation();
+        }
+        mCosHomeFlight.detachWindow();
     }
 
     @UiThread
@@ -1943,6 +2073,22 @@ public abstract class AbsSwipeUpHandler<
                     }
                 });
             }
+            if (windowAnim.length == 1 && windowAnim[0] != null && windowAnim[0].isCos()
+                    && !mIsSwipingPipToHome) {
+                mCosHomeFlight = windowAnim[0];
+                sHomeFlight = new WeakReference<>(this);
+                if (mRecentsAnimationController != null) {
+                    mRecentsAnimationController.setWillFinishToHome(true);
+                }
+                mCosHomeFlight.addAnimatorListener(new AnimatorListenerAdapter() {
+                    @Override
+                    public void onAnimationEnd(Animator animation) {
+                        if (sHomeFlight.get() == AbsSwipeUpHandler.this
+                                && !mHomeFlightLaunch.hasPendingLaunch()) sHomeFlight.clear();
+                        mCosHomeFlight = null;
+                    }
+                });
+            }
             mRunningWindowAnim = new RunningWindowAnim[windowAnim.length];
             for (int i = 0, windowAnimLength = windowAnim.length; i < windowAnimLength; i++) {
                 RectFSpringAnim windowAnimation = windowAnim[i];
@@ -2424,12 +2570,16 @@ public abstract class AbsSwipeUpHandler<
     }
 
     private void invalidateHandler() {
+        if (sHomeFlight.get() == this && !mHomeFlightLaunch.hasPendingLaunch()) sHomeFlight.clear();
         if (!mContainerInterface.isInLiveTileMode() || mGestureState.getEndTarget() != RECENTS) {
             mInputConsumerProxy.destroy();
             mTaskAnimationManager.setLiveTileCleanUpHandler(null);
         }
         mInputConsumerProxy.unregisterOnTouchDownCallback();
-        endRunningWindowAnim(false /* cancel */);
+        if (!mHomeAnimDetachedFromWindow || mContainer == null) {
+            endRunningWindowAnim(false /* cancel */);
+        }
+        if (mHomeAnimDetachedFromWindow && mContainer == null) runHomeFlightLaunches();
 
         if (mGestureEndCallback != null) {
             mGestureEndCallback.run();

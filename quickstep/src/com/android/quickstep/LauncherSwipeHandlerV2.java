@@ -54,6 +54,9 @@ import com.android.launcher3.widget.LauncherAppWidgetHostView;
 import com.android.quickstep.GestureState.GestureEndTarget;
 import com.android.quickstep.util.ActiveGestureLog;
 import com.android.quickstep.util.AxScalingWorkspaceRevealAnim;
+import com.android.quickstep.cos.CosAppAnimation;
+import com.android.quickstep.cos.CosCloseAnimation;
+import com.android.quickstep.cos.CosWorkspaceRevealAnim;
 import com.android.quickstep.util.RectFSpringAnim;
 import com.android.quickstep.util.TaskViewSimulator;
 import com.android.quickstep.views.FloatingWidgetView;
@@ -176,7 +179,8 @@ public class LauncherSwipeHandlerV2 extends AbsSwipeUpHandler<
                 && workspaceView.isAttachedToWindow()
                 && workspaceView.getHeight() > 0
                 && !inDesktopMode;
-        boolean useAxAnimation = AxLauncherSwipeHandlerExt.useHomeAnimation(
+        boolean useAxAnimation = !CosAppAnimation.isEnabled(mContext)
+                && AxLauncherSwipeHandlerExt.useHomeAnimation(
                 mContext,
                 targetTaskView != null,
                 appCanEnterPip,
@@ -193,6 +197,12 @@ public class LauncherSwipeHandlerV2 extends AbsSwipeUpHandler<
         if (mHandOffAnimationToHome || !canUseWorkspaceView || appCanEnterPip || mIsSwipeForSplit) {
             return new LauncherHomeAnimationFactory(useAxAnimation) {
 
+                @Override
+                public boolean shouldUseCosCloseAnimation() {
+                    return !isTargetTranslucent && targetTaskView == null
+                            && !mIsSwipingPipToHome && mRemoteTargetHandles.length == 1;
+                }
+
                 @Nullable
                 @Override
                 public TaskView getTargetTaskView() {
@@ -204,11 +214,13 @@ public class LauncherSwipeHandlerV2 extends AbsSwipeUpHandler<
             return createWidgetHomeAnimationFactory((LauncherAppWidgetHostView) workspaceView,
                     isTargetTranslucent, runningTaskTarget, useAxAnimation);
         }
-        return createIconHomeAnimationFactory(workspaceView, targetTaskView, useAxAnimation);
+        return createIconHomeAnimationFactory(workspaceView, targetTaskView, useAxAnimation,
+                isTargetTranslucent);
     }
 
     private HomeAnimationFactory createIconHomeAnimationFactory(
-            View workspaceView, @Nullable TaskView targetTaskView, boolean useAxAnimation) {
+            View workspaceView, @Nullable TaskView targetTaskView, boolean useAxAnimation,
+            boolean isTargetTranslucent) {
         RectF iconLocation = new RectF();
         FloatingIconView floatingIconView = getFloatingIconView(mContainer, workspaceView, null,
                 mContainer.getTaskbarInteractor() == null
@@ -262,6 +274,7 @@ public class LauncherSwipeHandlerV2 extends AbsSwipeUpHandler<
                 super.setAnimation(anim);
                 mSiblingAnimation = anim;
                 mSiblingAnimation.addAnimatorListener(floatingIconView);
+                floatingIconView.setAllowParallelAnimation(anim.isCos());
                 floatingIconView.setOnTargetChangeListener(
                         mSiblingAnimation::onTargetPositionChanged);
                 floatingIconView.setFastFinishRunnable(mSiblingAnimation::end);
@@ -273,6 +286,11 @@ public class LauncherSwipeHandlerV2 extends AbsSwipeUpHandler<
                     float progress,
                     float radius,
                     int overlayAlpha) {
+                if (mSiblingAnimation != null && mSiblingAnimation.isCos()) {
+                    floatingIconView.update(mSiblingAnimation.getCosFadeProgress(), currentRect,
+                            progress, 0f, radius, false, overlayAlpha);
+                    return;
+                }
                 // We want the icon alpha to be 1 once this threshold is met, so that it can be
                 // seen morphing into the icon shape. But before the threshold, we want to limit
                 // the alpha to reduce the blur effect behind the window.
@@ -289,6 +307,21 @@ public class LauncherSwipeHandlerV2 extends AbsSwipeUpHandler<
                     floatingIconView.update(iconAlpha, currentRect, progress, windowAlphaThreshold,
                             radius, false, overlayAlpha);
                 }
+            }
+
+            @Override
+            public boolean shouldUseCosCloseAnimation() {
+                return isAnimatingIntoIcon() && !isTargetTranslucent
+                        && targetTaskView == null && !mIsSwipeForSplit && !mIsSwipingPipToHome
+                        && mRemoteTargetHandles.length == 1;
+            }
+
+            @Override
+            protected float getWindowAlpha(float progress) {
+                if (mSiblingAnimation != null && mSiblingAnimation.isCos()) {
+                    return 1f - mSiblingAnimation.getCosFadeProgress();
+                }
+                return super.getWindowAlpha(progress);
             }
 
             @Override
@@ -457,6 +490,11 @@ public class LauncherSwipeHandlerV2 extends AbsSwipeUpHandler<
 
         @Override
         protected void playScalingRevealAnimation() {
+            if (mContainer != null && CosAppAnimation.isEnabled(mContainer)) {
+                new CosWorkspaceRevealAnim(mContainer, mSiblingAnimation,
+                        getWindowTargetRect(), true, true).start();
+                return;
+            }
             if (mContainer != null) {
                 AxScalingWorkspaceRevealAnim.start(
                         mContainer,
@@ -485,6 +523,14 @@ public class LauncherSwipeHandlerV2 extends AbsSwipeUpHandler<
             return mUseAxAnimation;
         }
 
+        @Override
+        public void setAnimation(RectFSpringAnim anim) {
+            super.setAnimation(anim);
+            if (CosAppAnimation.isEnabled(mContainer)) {
+                anim.addAnimatorListener(new CosCloseAnimation(mContainer, anim::end));
+            }
+        }
+
         /**
          * Returns a view which should be excluded from the Workspace animation, or null if there
          * is no view to exclude.
@@ -506,7 +552,9 @@ public class LauncherSwipeHandlerV2 extends AbsSwipeUpHandler<
 
         @Override
         public void playAtomicAnimation(float velocity) {
-            AxLauncherSwipeHandlerExt.startHomeZoom(mContext);
+            if (!CosAppAnimation.isEnabled(mContainer)) {
+                AxLauncherSwipeHandlerExt.startHomeZoom(mContext);
+            }
             playScalingRevealAnimation();
         }
 
@@ -515,6 +563,10 @@ public class LauncherSwipeHandlerV2 extends AbsSwipeUpHandler<
          * target (icons, widgets) can pass the optional parameters.
          */
         protected void playScalingRevealAnimation() {
+            if (mContainer != null && CosAppAnimation.isEnabled(mContainer)) {
+                new CosWorkspaceRevealAnim(mContainer, null, null, true, true).start();
+                return;
+            }
             if (mContainer != null) {
                 AxScalingWorkspaceRevealAnim.start(
                         mContainer,

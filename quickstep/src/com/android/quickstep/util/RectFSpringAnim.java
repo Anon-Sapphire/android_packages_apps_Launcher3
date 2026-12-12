@@ -19,10 +19,12 @@ package com.android.quickstep.util;
 import static java.lang.annotation.RetentionPolicy.SOURCE;
 
 import android.animation.Animator;
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.PointF;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.view.Choreographer;
 
 import androidx.annotation.IntDef;
 import androidx.annotation.Nullable;
@@ -36,6 +38,7 @@ import com.android.launcher3.R;
 import com.android.launcher3.Utilities;
 import com.android.launcher3.util.DynamicResource;
 import com.android.quickstep.RemoteAnimationTargets.ReleaseCheck;
+import com.android.quickstep.cos.CosAppAnimation;
 import com.android.systemui.plugins.ResourceProvider;
 
 import java.lang.annotation.Retention;
@@ -129,6 +132,22 @@ public class RectFSpringAnim extends ReleaseCheck {
     protected final float mDampingX;
     protected final float mDampingY;
     protected final float mRectStiffness;
+    private final float mRectDamping;
+    // ColorOS app animation (ported from Lunaris); legacy paths are untouched when false.
+    private final boolean mCos;
+    private long mCosStartTime;
+    private float mCosDurationScale;
+    private float mCosFadeProgress;
+    private Choreographer mChoreographer;
+    private boolean mUpdatePending;
+    private final Runnable mFrameUpdate;
+    private boolean mEnding;
+    private boolean mEndNotified;
+    private boolean mDispatchingStart;
+    private boolean mFinishRequested;
+    private boolean mCancelRequested;
+    private boolean mInterruptRequested;
+    private boolean mWindowDetached;
 
     public RectFSpringAnim(SpringConfig config) {
         mStartRect = config.startRect;
@@ -143,12 +162,46 @@ public class RectFSpringAnim extends ReleaseCheck {
         mDampingX = config.dampingX;
         mDampingY = config.dampingY;
         mRectStiffness = config.rectStiffness;
+        mRectDamping = config.rectDamping;
+        mCos = config instanceof CosSpringConfig;
+        mFrameUpdate = mCos ? this::dispatchFrameUpdate : null;
 
         mCurrentY = getTrackedYFromRect(mStartRect);
     }
 
     public RectF getTargetRect() {
         return mTargetRect;
+    }
+
+    public boolean isCos() {
+        return mCos;
+    }
+
+    public boolean isRunning() {
+        return mAnimsStarted && !mEnding && !isEnded();
+    }
+
+    public void interrupt() {
+        if (mDispatchingStart) {
+            mInterruptRequested = true;
+            return;
+        }
+        cancel();
+    }
+
+    public void detachWindow() {
+        if (mCos) {
+            mWindowDetached = true;
+            setCanRelease(true);
+        }
+    }
+
+    public boolean isWindowDetached() {
+        return mWindowDetached;
+    }
+
+    public float getCosFadeProgress() {
+        return mCosFadeProgress;
     }
 
     private float getTrackedYFromRect(RectF rect) {
@@ -164,7 +217,7 @@ public class RectFSpringAnim extends ReleaseCheck {
     }
 
     public void onTargetPositionChanged() {
-        if (isEnded()) {
+        if (mCos ? !isRunning() : isEnded()) {
             return;
         }
 
@@ -203,6 +256,7 @@ public class RectFSpringAnim extends ReleaseCheck {
      * @param velocityPxPerMs Velocity of swipe in px/ms.
      */
     public void start(Context context, @Nullable DeviceProfile profile, PointF velocityPxPerMs) {
+        if (mCos && (mAnimsStarted || mEnding || isEnded())) return;
         // Only tell caller that we ended if both x and y animations have ended.
         OnAnimationEndListener onXEndListener = ((animation, canceled, centerX, velocityX) -> {
             mRectXAnimEnded = true;
@@ -234,10 +288,20 @@ public class RectFSpringAnim extends ReleaseCheck {
         xVelocityPxPerS = adjustVelocity(
                 xVelocityPxPerS, minVelocityXPxPerS, maxVelocityXPxPerS, fallOffFactor);
         yVelocityPxPerS = adjustVelocity(
-                yVelocityPxPerS, minVelocityYPxPerS, maxVelocityYPxPerS, fallOffFactor);
+                yVelocityPxPerS, mCos ? 500 : minVelocityYPxPerS,
+                mCos ? 2500 : maxVelocityYPxPerS, fallOffFactor);
 
-        float stiffnessX = rp.getFloat(R.dimen.swipe_up_rect_x_stiffness);
-        float dampingX = rp.getFloat(R.dimen.swipe_up_rect_x_damping_ratio);
+        if (mCos) {
+            mChoreographer = Choreographer.getInstance();
+            if ((endX - startX) * xVelocityPxPerS < 0) xVelocityPxPerS *= 0.25f;
+            if ((endY - startY) * yVelocityPxPerS < 0) yVelocityPxPerS = 0f;
+            mCosStartTime = 0;
+            mCosFadeProgress = 0f;
+            mCosDurationScale = ValueAnimator.getDurationScale();
+        }
+
+        float stiffnessX = mCos ? mStiffnessX : rp.getFloat(R.dimen.swipe_up_rect_x_stiffness);
+        float dampingX = mCos ? mDampingX : rp.getFloat(R.dimen.swipe_up_rect_x_damping_ratio);
         mRectXSpring =
                 new SpringAnimation(this, RECT_CENTER_X)
                         .setSpring(
@@ -248,8 +312,8 @@ public class RectFSpringAnim extends ReleaseCheck {
                         .setStartVelocity(xVelocityPxPerS)
                         .addEndListener(onXEndListener);
 
-        float stiffnessY = rp.getFloat(R.dimen.swipe_up_rect_y_stiffness);
-        float dampingY = rp.getFloat(R.dimen.swipe_up_rect_y_damping_ratio);
+        float stiffnessY = mCos ? mStiffnessY : rp.getFloat(R.dimen.swipe_up_rect_y_stiffness);
+        float dampingY = mCos ? mDampingY : rp.getFloat(R.dimen.swipe_up_rect_y_damping_ratio);
         mRectYSpring =
                 new SpringAnimation(this, RECT_Y)
                         .setSpring(
@@ -261,16 +325,25 @@ public class RectFSpringAnim extends ReleaseCheck {
                         .setStartVelocity(yVelocityPxPerS)
                         .addEndListener(onYEndListener);
 
-        float stiffnessZ = rp.getFloat(R.dimen.swipe_up_rect_scale_stiffness_v2);
-        float dampingZ = rp.getFloat(R.dimen.swipe_up_rect_scale_damping_ratio_v2);
+        float stiffnessZ = mCos
+                ? mRectStiffness : rp.getFloat(R.dimen.swipe_up_rect_scale_stiffness_v2);
+        float dampingZ = mCos
+                ? mRectDamping : rp.getFloat(R.dimen.swipe_up_rect_scale_damping_ratio_v2);
+        float scaleVelocity = velocityPxPerMs.y * minVisibleChange;
+        if (mCos) {
+            float span = Math.max(1f, mStartRect.width() - mTargetRect.width());
+            float flight = 2.8f * context.getResources().getDisplayMetrics().widthPixels / span;
+            scaleVelocity = Utilities.boundToRange(Math.max(flight,
+                    -velocityPxPerMs.y * 1000 / Math.max(1f, mStartRect.height())), 0f, 12f);
+        }
         mRectScaleAnim =
                 new SpringAnimation(this, RECT_SCALE_PROGRESS)
                         .setSpring(
                                 new SpringForce(1f)
                                         .setStiffness(stiffnessZ)
                                         .setDampingRatio(dampingZ))
-                        .setStartVelocity(velocityPxPerMs.y * minVisibleChange)
-                        .setMaxValue(1f)
+                        .setStartVelocity(scaleVelocity)
+                        .setMaxValue(mCos ? 1.25f : 1f)
                         .setMinimumVisibleChange(minVisibleChange)
                         .addEndListener((animation, canceled, value, velocity) -> {
                             mRectScaleAnimEnded = true;
@@ -284,12 +357,80 @@ public class RectFSpringAnim extends ReleaseCheck {
         mRectYSpring.start();
 
         mRectScaleAnim.start();
+        if (mCos) {
+            notifyAnimationStart();
+            if (!ValueAnimator.areAnimatorsEnabled()) end();
+            return;
+        }
         for (Animator.AnimatorListener animatorListener : mAnimatorListeners) {
             animatorListener.onAnimationStart(null);
         }
     }
 
+    private void notifyAnimationStart() {
+        mDispatchingStart = true;
+        try {
+            for (Animator.AnimatorListener listener : mAnimatorListeners) {
+                listener.onAnimationStart(null);
+            }
+        } finally {
+            mDispatchingStart = false;
+        }
+        if (mInterruptRequested) {
+            mInterruptRequested = false;
+            interrupt();
+        } else if (mCancelRequested) {
+            mCancelRequested = false;
+            cancel();
+        } else if (mFinishRequested) {
+            mFinishRequested = false;
+            end();
+        }
+    }
+
+    private void endCos() {
+        if (mDispatchingStart) {
+            mFinishRequested = true;
+            return;
+        }
+        if (mEnding || mEndNotified) return;
+        if (!mAnimsStarted) {
+            mAnimsStarted = true;
+            notifyAnimationStart();
+            if (mEnding || mEndNotified) return;
+        }
+        mEnding = true;
+        if (mUpdatePending) {
+            mChoreographer.removeCallbacks(Choreographer.CALLBACK_INSETS_ANIMATION,
+                    mFrameUpdate, null);
+            mUpdatePending = false;
+        }
+        if (mAnimsStarted) {
+            if (mRectXSpring != null) mRectXSpring.cancel();
+            if (mRectYSpring != null) mRectYSpring.cancel();
+            if (mRectScaleAnim != null) mRectScaleAnim.cancel();
+            mCurrentScaleProgress = 1f;
+            mCurrentCenterX = mTargetRect.centerX();
+            mCurrentY = getTrackedYFromRect(mTargetRect);
+
+            // Ensures that we end the animation with the final values.
+            mRectXAnimEnded = false;
+            mRectYAnimEnded = false;
+            mRectScaleAnimEnded = false;
+            onUpdate();
+        }
+
+        mRectXAnimEnded = true;
+        mRectYAnimEnded = true;
+        mRectScaleAnimEnded = true;
+        notifyAnimationEnd();
+    }
+
     public void end() {
+        if (mCos) {
+            endCos();
+            return;
+        }
         if (mAnimsStarted) {
             if (mRectXSpring.canSkipToEnd()) {
                 mRectXSpring.skipToEnd();
@@ -326,11 +467,48 @@ public class RectFSpringAnim extends ReleaseCheck {
             return;
         }
 
+        if (mCos && !mEnding) {
+            if (!mUpdatePending) {
+                mUpdatePending = true;
+                mChoreographer.postCallback(Choreographer.CALLBACK_INSETS_ANIMATION,
+                        mFrameUpdate, null);
+            }
+        } else {
+            dispatchUpdate();
+        }
+    }
+
+    private void dispatchFrameUpdate() {
+        if (!mUpdatePending) return;
+        mUpdatePending = false;
+        dispatchUpdate();
+        maybeOnEnd();
+    }
+
+    private void dispatchUpdate() {
+        if (mCos) {
+            if (mCosDurationScale <= 0 || isEnded() || mEnding) {
+                mCosFadeProgress = 1f;
+            } else {
+                long frameTime = mChoreographer.getFrameTime();
+                if (mCosStartTime == 0) mCosStartTime = frameTime;
+                mCosFadeProgress = CosAppAnimation.iconFade(
+                        (frameTime - mCosStartTime) / mCosDurationScale);
+            }
+        }
         if (!mOnUpdateListeners.isEmpty()) {
+            float startWidth = mStartRect.width();
+            float startHeight = mStartRect.height();
             float currentWidth = Utilities.mapRange(mCurrentScaleProgress, mStartRect.width(),
                     mTargetRect.width());
             float currentHeight = Utilities.mapRange(mCurrentScaleProgress, mStartRect.height(),
                     mTargetRect.height());
+            if (mCos && startWidth > 0 && mTargetRect.width() > 0) {
+                currentWidth = Math.max(mTargetRect.width() * 0.95f, currentWidth);
+                currentHeight = currentWidth * Utilities.mapRange(
+                        Utilities.boundToRange(mCurrentScaleProgress, 0f, 1f),
+                        startHeight / startWidth, mTargetRect.height() / mTargetRect.width());
+            }
             switch (mTracking) {
                 case TRACKING_TOP:
                     mCurrentRect.set(mCurrentCenterX - currentWidth / 2,
@@ -352,12 +530,20 @@ public class RectFSpringAnim extends ReleaseCheck {
                     break;
             }
             for (OnUpdateListener onUpdateListener : mOnUpdateListeners) {
-                onUpdateListener.onUpdate(mCurrentRect, mCurrentScaleProgress);
+                onUpdateListener.onUpdate(mCurrentRect, mCos
+                        ? Utilities.boundToRange(mCurrentScaleProgress, 0f, 1f)
+                        : mCurrentScaleProgress);
             }
         }
     }
 
     private void maybeOnEnd() {
+        if (mCos) {
+            if (mAnimsStarted && !mEnding && isEnded() && !mUpdatePending) {
+                notifyAnimationEnd();
+            }
+            return;
+        }
         if (mAnimsStarted && isEnded()) {
             mAnimsStarted = false;
             setCanRelease(true);
@@ -367,7 +553,21 @@ public class RectFSpringAnim extends ReleaseCheck {
         }
     }
 
+    private void notifyAnimationEnd() {
+        if (mEndNotified) return;
+        mEndNotified = true;
+        mAnimsStarted = false;
+        setCanRelease(true);
+        for (Animator.AnimatorListener animatorListener : mAnimatorListeners) {
+            animatorListener.onAnimationEnd(null);
+        }
+    }
+
     public void cancel() {
+        if (mDispatchingStart) {
+            mCancelRequested = true;
+            return;
+        }
         if (mAnimsStarted) {
             for (OnUpdateListener onUpdateListener : mOnUpdateListeners) {
                 onUpdateListener.onCancel();
@@ -422,6 +622,7 @@ public class RectFSpringAnim extends ReleaseCheck {
         protected float dampingX;
         protected float dampingY;
         protected float rectStiffness;
+        protected float rectDamping;
         protected float minVisChange;
         protected int maxVelocityPxPerS;
 
@@ -485,6 +686,24 @@ public class RectFSpringAnim extends ReleaseCheck {
                 }
             }
             return tracking;
+        }
+    }
+
+    /** ColorOS app close spring, ported from Lunaris. */
+    public static final class CosSpringConfig extends DefaultSpringConfig {
+        public CosSpringConfig(Context context, DeviceProfile deviceProfile,
+                RectF startRect, RectF targetRect) {
+            super(context, deviceProfile, startRect, targetRect);
+            tracking = TRACKING_CENTER;
+            stiffnessX = 330f;
+            stiffnessY = 250f;
+            rectStiffness = 330f;
+            dampingX = 1f;
+            dampingY = CosAppAnimation.bounceDamping(
+                    6f * context.getResources().getDisplayMetrics().density,
+                    Math.abs(targetRect.centerY() - startRect.centerY()));
+            rectDamping = CosAppAnimation.bounceDamping(
+                    0.05f * targetRect.width(), startRect.width() - targetRect.width());
         }
     }
 

@@ -19,6 +19,9 @@ import static android.os.Trace.TRACE_TAG_APP;
 
 import static com.android.launcher3.Flags.enableOverviewBackgroundWallpaperBlur;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
 import android.gui.EarlyWakeupInfo;
@@ -29,6 +32,7 @@ import android.util.Log;
 import android.view.CrossWindowBlurListeners;
 import android.view.SurfaceControl;
 import android.view.View;
+import android.view.animation.Interpolator;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -100,6 +104,10 @@ public class BaseDepthController implements LauncherPrefChangeListener {
      */
     private float mDepth;
     private float mWallpaperZoomOverride = Float.NaN;
+    private float mAppAnimationBlur = -1f;
+    private float mAppWallpaperDepth = Float.NaN;
+    @Nullable private ValueAnimator mAppWallpaperAnimator;
+    private final boolean mCosWallpaperMotion;
 
     protected SurfaceControl mBaseSurface;
     protected SurfaceControl mBaseSurfaceOverride;
@@ -136,6 +144,7 @@ public class BaseDepthController implements LauncherPrefChangeListener {
     public BaseDepthController(QuickstepLauncher activity) {
         mLauncher = activity;
         mLauncherPrefs = LauncherPrefs.get(activity);
+        mCosWallpaperMotion = com.android.quickstep.cos.CosAppAnimation.isEnabled(activity);
         if (Flags.allAppsBlur() || enableOverviewBackgroundWallpaperBlur()) {
             mCrossWindowBlursEnabled =
                     CrossWindowBlurListeners.getInstance().isCrossWindowBlurEnabled();
@@ -155,6 +164,7 @@ public class BaseDepthController implements LauncherPrefChangeListener {
     }
 
     public void destroy() {
+        if (mAppWallpaperAnimator != null) mAppWallpaperAnimator.cancel();
         mLauncherPrefs.removeListener(this,
                 LauncherPrefsExt.LAUNCHER_BLUR_ENABLED,
                 LauncherPrefsExt.LAUNCHER_BLUR_RADIUS_PCT,
@@ -249,6 +259,86 @@ public class BaseDepthController implements LauncherPrefChangeListener {
         applyDepthAndBlur();
     }
 
+    public void setAppAnimationBlur(float radius) {
+        mAppAnimationBlur = radius;
+        if (radius < 0f && mLauncher != null) mLauncher.getWorkspace().setRenderEffect(null);
+        blurWorkspaceDepthTargets();
+    }
+
+    public float getCurrentWallpaperDepth(float fallback) {
+        if (!Float.isNaN(mAppWallpaperDepth)) {
+            return mAppWallpaperDepth;
+        }
+        if (!Float.isNaN(mDepth)) {
+            return mDepth;
+        }
+        return fallback;
+    }
+
+    public Animator animateAppWallpaperDepth(float from, float to, long duration,
+            Interpolator interpolator) {
+        float startDepth = Float.isNaN(mAppWallpaperDepth) ? from : mAppWallpaperDepth;
+        ValueAnimator animator = ValueAnimator.ofFloat(startDepth, to);
+        animator.setDuration(duration);
+        animator.setInterpolator(interpolator);
+        animator.addUpdateListener(value -> {
+            if (mAppWallpaperAnimator != animator) return;
+            mAppWallpaperDepth = (Float) value.getAnimatedValue();
+            applyWallpaperZoom();
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            private boolean mCanceled;
+
+            @Override
+            public void onAnimationStart(Animator animation) {
+                mCanceled = false;
+                float currentDepth = Float.isNaN(mAppWallpaperDepth)
+                        ? startDepth : mAppWallpaperDepth;
+                ValueAnimator previous = mAppWallpaperAnimator;
+                mAppWallpaperAnimator = animator;
+                mAppWallpaperDepth = currentDepth;
+                if (previous != null && previous != animator) previous.cancel();
+                animator.setFloatValues(currentDepth, to);
+                applyWallpaperZoom();
+            }
+
+            @Override
+            public void onAnimationCancel(Animator animation) {
+                mCanceled = true;
+            }
+
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (mAppWallpaperAnimator == animation) {
+                    mAppWallpaperAnimator = null;
+                    mAppWallpaperDepth = Float.NaN;
+                    if (!mCanceled) {
+                        applyWallpaperZoom();
+                    }
+                }
+            }
+        });
+        return animator;
+    }
+
+    /** Wallpaper zoom for the current depth; COS motion maps background-app depth to full zoom. */
+    private float getWallpaperZoom() {
+        if (!Float.isNaN(mWallpaperZoomOverride)) {
+            return mWallpaperZoomOverride;
+        }
+        float depth = Float.isNaN(mAppWallpaperDepth) ? mDepth : mAppWallpaperDepth;
+        if (mCosWallpaperMotion) {
+            depth = Utilities.boundToRange(depth / Math.max(0.01f,
+                    LauncherState.BACKGROUND_APP.getDepth(mLauncher)), 0f, 1f);
+        }
+        return depth;
+    }
+
+    private void applyWallpaperZoom() {
+        SystemUiProxy.INSTANCE.get(mLauncher)
+                .setLauncherWallpaperZoom(ISystemUiProxy.WP_ZOOM_BASE_DEPTH, getWallpaperZoom());
+    }
+
     protected void onInvalidSurface() { }
 
     protected void applyDepthAndBlur() {
@@ -265,9 +355,7 @@ public class BaseDepthController implements LauncherPrefChangeListener {
     private void applyDepthAndBlur(@Nullable SurfaceTransaction surfaceTransaction,
             boolean applyImmediately, boolean skipSimilarBlur) {
         float depth = mDepth;
-        float zoom = Float.isNaN(mWallpaperZoomOverride) ? depth : mWallpaperZoomOverride;
-        SystemUiProxy.INSTANCE.get(mLauncher)
-                .setLauncherWallpaperZoom(ISystemUiProxy.WP_ZOOM_BASE_DEPTH, zoom);
+        applyWallpaperZoom();
 
         if (!BlurUtils.supportsBlursOnWindows()) {
             return;
@@ -378,6 +466,13 @@ public class BaseDepthController implements LauncherPrefChangeListener {
     /** @return {@code true} if the workspace should be blurred. */
     @VisibleForTesting
     public boolean blurWorkspaceDepthTargets() {
+        if (mLauncher != null && mAppAnimationBlur >= 0f) {
+            RenderEffect effect = mCrossWindowBlursEnabled && mAppAnimationBlur > 0f
+                    ? RenderEffect.createBlurEffect(mAppAnimationBlur, mAppAnimationBlur,
+                            Shader.TileMode.CLAMP) : null;
+            mLauncher.getWorkspace().setRenderEffect(effect);
+            return effect != null;
+        }
         if (!Flags.allAppsBlur()) {
             return false;
         }

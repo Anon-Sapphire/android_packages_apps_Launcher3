@@ -372,7 +372,9 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
         mAppTransitionManager.registerRemoteTransitions();
         mLauncherUnlockAnimationController = new LauncherUnlockAnimationController(this);
         systemUiProxy.setLauncherUnlockAnimationController(
-                getClass().getName(), mLauncherUnlockAnimationController);
+                getClass().getName(),
+                com.android.quickstep.HomeUnlockRevealController.wrap(
+                        this, mLauncherUnlockAnimationController));
 
         mTISBindHelper = new TISBindHelper(this, this::onTISConnected);
 
@@ -468,6 +470,11 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
 
     @Override
     public RunnableList startActivitySafely(View v, Intent intent, ItemInfo item) {
+        return CosHomeFlightLaunch.startActivitySafely(this, v, intent, item);
+    }
+
+    /** Starts the activity; see {@link CosHomeFlightLaunch}. */
+    public RunnableList startActivitySafelyAfterHomeFlight(View v, Intent intent, ItemInfo item) {
         PredictionRowView<?> predictionRowView =
                 getAppsView().getFloatingHeaderView().findFixedRowByType(PredictionRowView.class);
         // Pause the prediction row updates until the transition (if it exists) ends.
@@ -705,6 +712,7 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
 
     @Override
     public void onDestroy() {
+        com.android.quickstep.HomeUnlockRevealController.onLauncherDestroyed(this);
         if (mAppTransitionManager != null) {
             mAppTransitionManager.onActivityDestroyed();
         }
@@ -986,6 +994,7 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
 
     @Override
     protected void onPause() {
+        com.android.quickstep.HomeUnlockRevealController.onLauncherPause(this);
         if (mLauncherUnfoldAnimationController != null) {
             mLauncherUnfoldAnimationController.onPause();
         }

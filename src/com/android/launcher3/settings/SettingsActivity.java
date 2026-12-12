@@ -261,6 +261,7 @@ public class SettingsActivity extends FragmentActivity
 
             PreferenceScreen screen = getPreferenceScreen();
             initPreferenceGroup(screen);
+            com.android.quickstep.cos.CosSettings.addTo(this);
 
             // If the target preference is not in the current preference screen, find the parent
             // preference screen that contains the target preference and set it as the preference

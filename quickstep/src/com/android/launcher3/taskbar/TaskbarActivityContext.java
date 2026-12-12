@@ -1652,6 +1652,10 @@ public class TaskbarActivityContext extends BaseTaskbarContext {
     }
 
     protected void onTaskbarIconClicked(View view) {
+        CosTaskbarHomeFlight.onTaskbarIconClicked(this, view);
+    }
+
+    void onTaskbarIconClickedAfterHomeFlight(View view) {
         TaskbarUIController taskbarUIController = mControllers.uiController;
         RecentsView recents = taskbarUIController.getRecentsView();
         boolean shouldCloseAllOpenViews = true;

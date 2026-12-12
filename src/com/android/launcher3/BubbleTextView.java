@@ -1375,6 +1375,7 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
      * Sets the icon for this view based on the layout direction.
      */
     protected void setIcon(FastBitmapDrawable icon) {
+        IconPressFeedback.reset(this);
         if (mIsIconVisible) {
             applyCompoundDrawables(icon);
         }
@@ -1531,7 +1532,15 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
         };
     }
 
+    @Override
+    protected void drawableStateChanged() {
+        boolean pressFeedback = IconPressFeedback.beforeStateChange(this);
+        super.drawableStateChanged();
+        IconPressFeedback.afterStateChange(this, pressFeedback);
+    }
+
     private void resetIconScale() {
+        IconPressFeedback.reset(this);
         if (mIcon != null) {
             mIcon.resetScale();
         }

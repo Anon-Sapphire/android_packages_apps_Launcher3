@@ -6,6 +6,14 @@ package com.android.quickstep.util;
 
 public final class CosUnlockAnimationSpec {
     private static final float ITEM_BOUNCE = 0.18f;
+    // OriginOS style: the dock comes in first, then each row rises from below with a bounce.
+    private static final float ORIGIN_START_SCALE = 0.85f;
+    private static final float ORIGIN_BOUNCE = 0.38f;
+    private static final float ORIGIN_RESPONSE = 0.55f;
+    private static final float ORIGIN_RISE_DP = 150f;
+    private static final double ORIGIN_DELAY = 0.06;
+    private static final double ORIGIN_ROW_DELAY = 0.08;
+    private static final double ORIGIN_COLUMN_DELAY = 0.008;
     static final float MIN_VISIBLE_CHANGE = 1f / 256f;
 
     final float startScale;
@@ -13,17 +21,23 @@ public final class CosUnlockAnimationSpec {
     final float rowSpacing;
     private final float rowWeight;
     private final float itemResponse;
+    private final float density;
+    final boolean origin;
     final Spring dockTranslation;
     final Spring dockAlpha = new Spring(0f, 0.5f);
 
-    public CosUnlockAnimationSpec(float density, boolean twoPanels, boolean tablet) {
-        startScale = startScale(twoPanels || tablet ? 4f : 6f);
+    public CosUnlockAnimationSpec(float density, boolean twoPanels, boolean tablet,
+            boolean origin) {
+        this.origin = origin;
+        this.density = density;
+        startScale = origin ? ORIGIN_START_SCALE : startScale(twoPanels || tablet ? 4f : 6f);
         columnSpacing = (twoPanels ? 300f : 400f) * density;
         rowSpacing = (twoPanels ? 400f : 500f) * density;
         rowWeight = twoPanels || tablet ? 1f : 2f;
         itemResponse = twoPanels || tablet ? 0.32f : 0.3f;
-        dockTranslation = new Spring(twoPanels || tablet ? 0.33f : 0.35f,
-                twoPanels || tablet ? 0.43f : 0.48f);
+        dockTranslation = origin ? new Spring(ORIGIN_BOUNCE, ORIGIN_RESPONSE)
+                : new Spring(twoPanels || tablet ? 0.33f : 0.35f,
+                        twoPanels || tablet ? 0.43f : 0.48f);
     }
 
     /**
@@ -45,10 +59,21 @@ public final class CosUnlockAnimationSpec {
         return Math.max(1.5f, Math.min(lunarisDefault, scale));
     }
 
-    Item item(float cellX, float cellY, int spanX, int spanY, int columns,
+    Item item(float cellX, float cellY, int spanX, int spanY, int columns, int rows,
             float centerX, float centerY, float height,
             float windowWidth, float windowHeight) {
         float column = cellX + spanX / 2f - columns / 2f;
+        if (origin) {
+            // Bottom rows first, then upwards; a small left to right stagger within a row.
+            float rowsBelow = Math.max(0f, rows - (cellY + spanY));
+            double delay = Math.round((rowsBelow * ORIGIN_ROW_DELAY + ORIGIN_DELAY
+                    + (column + columns / 2f) * ORIGIN_COLUMN_DELAY) * 1000) / 1000.0;
+            float rise = ORIGIN_RISE_DP * density;
+            float minimumVisibleChange = Math.min(1f / rise,
+                    Math.min(MIN_VISIBLE_CHANGE / Math.abs(1f - startScale), MIN_VISIBLE_CHANGE));
+            return new Item(0f, rise, minimumVisibleChange,
+                    new Spring(ORIGIN_BOUNCE, ORIGIN_RESPONSE), delay);
+        }
         float row = cellY + spanY / 2f + 0.5f;
         float response = itemResponse + 0.02f * ((Math.abs(row) + 1f) * rowWeight
                 + Math.abs(column));
@@ -61,7 +86,7 @@ public final class CosUnlockAnimationSpec {
                 1f / Math.max(Math.abs(translationX), Math.abs(translationY)),
                 Math.min(MIN_VISIBLE_CHANGE / Math.abs(1f - startScale), MIN_VISIBLE_CHANGE));
         return new Item(translationX, translationY, minimumVisibleChange,
-                new Spring(ITEM_BOUNCE, response));
+                new Spring(ITEM_BOUNCE, response), 0);
     }
 
     static final class Item {
@@ -69,12 +94,16 @@ public final class CosUnlockAnimationSpec {
         final float translationY;
         final float minimumVisibleChange;
         final Spring spring;
+        /** Seconds before this item's spring starts. */
+        final double delay;
 
-        Item(float translationX, float translationY, float minimumVisibleChange, Spring spring) {
+        Item(float translationX, float translationY, float minimumVisibleChange, Spring spring,
+                double delay) {
             this.translationX = translationX;
             this.translationY = translationY;
             this.minimumVisibleChange = minimumVisibleChange;
             this.spring = spring;
+            this.delay = delay;
         }
     }
 

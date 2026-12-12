@@ -124,7 +124,8 @@ public final class HomeUnlockRevealController extends ILauncherUnlockAnimationCo
     }
 
     private static boolean isFeatureOn() {
-        return com.android.quickstep.cos.CosSettings.unlockAnimation();
+        return com.android.quickstep.cos.CosSettings.unlockAnimation()
+                || com.android.quickstep.cos.CosSettings.unlockOriginStyle();
     }
 
     @Override

@@ -19,6 +19,7 @@
 package com.android.quickstep.util;
 
 import android.util.ArrayMap;
+import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
@@ -39,6 +40,7 @@ import com.android.launcher3.deviceprofile.DeviceProperties;
 import com.android.launcher3.util.MultiPropertyFactory;
 import com.android.launcher3.util.MultiTranslateDelegate;
 import com.android.launcher3.widget.NavigableAppWidgetHostView;
+import com.android.quickstep.cos.CosSettings;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -46,6 +48,8 @@ import java.util.Comparator;
 import java.util.function.Consumer;
 
 public final class HomeUnlockReveal implements ViewTreeObserver.OnPreDrawListener {
+    private static final String TAG = "HomeUnlockReveal";
+
     /** Extra channels added to the stock launcher for this animation. */
     public static final int INDEX_WORKSPACE_UNLOCK_ANIM = 9;
     public static final int ALPHA_CHANNEL_WORKSPACE_UNLOCK = 4;
@@ -81,9 +85,12 @@ public final class HomeUnlockReveal implements ViewTreeObserver.OnPreDrawListene
         DeviceProperties properties = mLauncher.getDeviceProfile().getDeviceProperties();
         mSpec = new CosUnlockAnimationSpec(
                 mLauncher.getResources().getDisplayMetrics().density,
-                properties.isTwoPanels(), properties.isTablet());
-        mDockTranslation = new SpringState(mSpec.dockTranslation, Float.MAX_VALUE);
-        mDockAlpha = new SpringState(mSpec.dockAlpha, CosUnlockAnimationSpec.MIN_VISIBLE_CHANGE);
+                properties.isTwoPanels(), properties.isTablet(),
+                CosSettings.unlockOriginStyle());
+        Log.i(TAG, "style=" + (mSpec.origin ? "origin" : "cos"));
+        mDockTranslation = new SpringState(mSpec.dockTranslation, Float.MAX_VALUE, 0);
+        mDockAlpha = new SpringState(mSpec.dockAlpha, CosUnlockAnimationSpec.MIN_VISIBLE_CHANGE,
+                0);
         mPage = mLauncher.getWorkspace().getNextPage();
         mUnlockAmount = 0f;
         collectViews();
@@ -143,13 +150,15 @@ public final class HomeUnlockReveal implements ViewTreeObserver.OnPreDrawListene
                         ? layout.getCountX() - lp.getCellX() - lp.cellHSpan : lp.getCellX();
                 float[] center = getPosition(view, view.getWidth() / 2f, view.getHeight() / 2f);
                 CosUnlockAnimationSpec.Item item = mSpec.item(cellX + columnOffset, lp.getCellY(),
-                        lp.cellHSpan, lp.cellVSpan, columns, center[0], center[1],
-                        view.getHeight() * view.getScaleY(),
+                        lp.cellHSpan, lp.cellVSpan, columns, layout.getCountY(),
+                        center[0], center[1], view.getHeight() * view.getScaleY(),
                         mLauncher.getDragLayer().getWidth(), mLauncher.getDragLayer().getHeight());
-                SpringState spring = mItemSprings.get(item.spring.response);
+                // Items share a spring when both the response and the start delay match.
+                float key = item.spring.response + (float) item.delay * 1000f;
+                SpringState spring = mItemSprings.get(key);
                 if (spring == null) {
-                    spring = new SpringState(item.spring, item.minimumVisibleChange);
-                    mItemSprings.put(item.spring.response, spring);
+                    spring = new SpringState(item.spring, item.minimumVisibleChange, item.delay);
+                    mItemSprings.put(key, spring);
                 } else {
                     spring.includeMinimumVisibleChange(item.minimumVisibleChange);
                 }
@@ -160,7 +169,9 @@ public final class HomeUnlockReveal implements ViewTreeObserver.OnPreDrawListene
         }
         if (!collectDock()) return false;
         if (!mTimelineFrozen) {
-            mDockDelay = Math.round((double) (mMaxResponse * 0.3f * 1000f)) / 1000.0;
+            // OriginOS: the dock leads, the rows follow on their own delays.
+            mDockDelay = mSpec.origin ? 0
+                    : Math.round((double) (mMaxResponse * 0.3f * 1000f)) / 1000.0;
             mDuration = mDockDelay + Math.max(mDockTranslation.maxDuration(),
                     mDockAlpha.maxDuration());
             for (int i = 0; i < mItemSprings.size(); i++) {
@@ -357,13 +368,16 @@ public final class HomeUnlockReveal implements ViewTreeObserver.OnPreDrawListene
 
     private static final class SpringState {
         private final CosUnlockAnimationSpec.Spring mSpring;
+        private final double mDelay;
         private float mMinimumVisibleChange;
         private double mFinishedAt = Double.POSITIVE_INFINITY;
         float value;
 
-        SpringState(CosUnlockAnimationSpec.Spring spring, float minimumVisibleChange) {
+        SpringState(CosUnlockAnimationSpec.Spring spring, float minimumVisibleChange,
+                double delay) {
             mSpring = spring;
             mMinimumVisibleChange = minimumVisibleChange;
+            mDelay = delay;
         }
 
         void includeMinimumVisibleChange(float minimumVisibleChange) {
@@ -374,19 +388,19 @@ public final class HomeUnlockReveal implements ViewTreeObserver.OnPreDrawListene
         }
 
         void update(double seconds) {
-            if (seconds > 0 && seconds < mFinishedAt
-                    && mSpring.isAtEquilibrium(seconds, mMinimumVisibleChange)) {
-                mFinishedAt = seconds;
+            double t = seconds - mDelay;
+            if (t > 0 && t < mFinishedAt && mSpring.isAtEquilibrium(t, mMinimumVisibleChange)) {
+                mFinishedAt = t;
             }
-            value = isFinished(seconds) ? 1f : mSpring.value(seconds);
+            value = t >= mFinishedAt ? 1f : mSpring.value(t);
         }
 
         boolean isFinished(double seconds) {
-            return seconds >= mFinishedAt;
+            return seconds - mDelay >= mFinishedAt;
         }
 
         double maxDuration() {
-            return mSpring.maxDuration(mMinimumVisibleChange);
+            return mDelay + mSpring.maxDuration(mMinimumVisibleChange);
         }
     }
 

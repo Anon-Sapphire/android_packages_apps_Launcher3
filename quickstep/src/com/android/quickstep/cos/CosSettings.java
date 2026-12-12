@@ -30,6 +30,7 @@ public final class CosSettings {
 
     public static final String KEY_APP = "pref_cos_app_animations";
     public static final String KEY_UNLOCK = "pref_cos_unlock_animation";
+    public static final String KEY_UNLOCK_ORIGIN = "pref_unlock_origin_style";
     public static final String KEY_DOCK = "pref_dock_background";
     public static final String KEY_PRESS = "pref_icon_press_feedback";
 
@@ -68,6 +69,21 @@ public final class CosSettings {
         Context context = ActivityThread.currentApplication();
         if (context == null) return def;
         return prefs(context).getBoolean(KEY_UNLOCK, def);
+    }
+
+    /**
+     * Whether the unlock reveal uses the OriginOS style (dock first, then the rows rise from
+     * the bottom with a bounce). Works on its own, without the ColorOS unlock switch.
+     */
+    public static boolean unlockOriginStyle() {
+        Context context = ActivityThread.currentApplication();
+        if (context == null) return false;
+        return prefs(context).getBoolean(KEY_UNLOCK_ORIGIN, false);
+    }
+
+    /** Saves the OriginOS unlock style switch (read on every unlock). */
+    public static void setUnlockOriginStyle(Context context, boolean on) {
+        prefs(context).edit().putBoolean(KEY_UNLOCK_ORIGIN, on).commit();
     }
 
     /** Whether the translucent dock panel is on (default on). */
@@ -126,6 +142,9 @@ public final class CosSettings {
         add(home, context, KEY_UNLOCK, "ColorOS unlock animation",
                 "Home screen reveal after unlocking",
                 unlockAnimation(), false);
+        add(home, context, KEY_UNLOCK_ORIGIN, "OriginOS unlock style",
+                "Dock first, then rows rise from the bottom with a bounce",
+                unlockOriginStyle(), false);
         add(home, context, KEY_DOCK, "Dock background",
                 "Translucent panel behind the dock icons",
                 dockBackground(context), false);
@@ -147,6 +166,8 @@ public final class CosSettings {
                 setDockBackground(context, (Boolean) value);
             } else if (KEY_PRESS.equals(key)) {
                 setIconPressFeedback(context, (Boolean) value);
+            } else if (KEY_UNLOCK_ORIGIN.equals(key)) {
+                setUnlockOriginStyle(context, (Boolean) value);
             } else if (restart) {
                 setAppAnimations(context, (Boolean) value);
             } else {

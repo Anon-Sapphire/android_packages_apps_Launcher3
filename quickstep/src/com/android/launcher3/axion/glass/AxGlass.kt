@@ -180,6 +180,31 @@ object AxGlass {
         return true
     }
 
+    private val backdropPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+    private val backdropMatrix = android.graphics.Matrix()
+
+    /**
+     * Frosted wallpaper over the whole of [view] with [alpha] 0..1, plus a light dim.
+     * Cheap: one bitmap draw from the prepared texture, no live blur.
+     */
+    @JvmStatic
+    fun drawBackdrop(canvas: Canvas, view: View, alpha: Float): Boolean {
+        if (!isEnabled(view.context)) return false
+        val wp = wallpaper(view.context) ?: return false
+        val f = wp.frosted ?: return false
+        val a = alpha.coerceIn(0f, 1f)
+        if (a <= 0f) return true
+        placeMatrix.reset()
+        view.transformMatrixToGlobal(placeMatrix)
+        placeMatrix.invert(backdropMatrix)
+        val inv = 1f / wp.scale
+        backdropMatrix.preScale(inv, inv)
+        backdropPaint.alpha = (a * 255).roundToInt()
+        canvas.drawBitmap(f, backdropMatrix, backdropPaint)
+        canvas.drawColor(((a * 0x30).roundToInt() shl 24))
+        return true
+    }
+
     private val placeMatrix = android.graphics.Matrix()
     private val placePts = FloatArray(4)
 

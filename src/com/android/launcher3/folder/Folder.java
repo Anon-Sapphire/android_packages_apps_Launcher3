@@ -809,6 +809,7 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
 
         AnimatorSet animatorSet = getFolderAnimationManager()
                 .createAnimatorSet(/* isOpening */ true);
+        if (isAxGlassFolder()) animatorSet.play(axBackdropAnimator(true));
 
         animatorSet.addListener(new AnimatorListenerAdapter() {
             @Override
@@ -983,6 +984,7 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
         cancelRunningAnimations();
         AnimatorSet animatorSet = getFolderAnimationManager()
                 .createAnimatorSet(/* isOpening */ false);
+        if (isAxGlassFolder()) animatorSet.play(axBackdropAnimator(false));
 
         animatorSet.addListener(new AnimatorListenerAdapter() {
             @Override
@@ -1019,6 +1021,7 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
 
     private void closeComplete(boolean wasAnimated) {
         // TODO: Clear all active animations.
+        mAxBackdrop = 0f;
         mBlurSurface.release();
         BaseDragLayer parent = (BaseDragLayer) getParent();
         if (parent != null) {
@@ -1930,7 +1933,8 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
     @Override
     protected void dispatchDraw(Canvas canvas) {
         boolean drewBlur = false;
-        if (ENABLE_FOLDER_BLUR && mBlurSurface.isActive() && getWidth() > 0 && getHeight() > 0) {
+        if (ENABLE_FOLDER_BLUR && !isAxGlassFolder() && mBlurSurface.isActive()
+                && getWidth() > 0 && getHeight() > 0) {
             if (computeBlurGeometry(mBackground.getCornerRadius())) {
                 drewBlur = mBlurSurface.drawRect(canvas,
                         (int) mBlurBounds.left,
@@ -1953,10 +1957,8 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
     }
 
     private void drawFolderBackground(Canvas canvas, boolean drewBlur) {
-        final boolean glass = mInfo != null
-                && com.android.launcher3.axion.glass.AxGlass.isHomeContainer(mInfo.container);
-        // Without the live blur, the glass panel samples the wallpaper itself.
-        if (!drewBlur && glass && com.android.launcher3.axion.glass.AxGlass.drawPanel(canvas, this,
+        // Liquid glass: frosted panel from the prepared wallpaper texture, no live blur.
+        if (isAxGlassFolder() && com.android.launcher3.axion.glass.AxGlass.drawPanel(canvas, this,
                 mBackground.getBounds(), mBackground.getCornerRadius())) {
             return;
         }
@@ -1967,11 +1969,30 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
         mBlurSurfaceFillPaint.setColor(AxBlurColors.surfaceEffect0(getContext()));
         canvas.drawRoundRect(
                 mBlurBounds, mBlurCornerRadius, mBlurCornerRadius, mBlurSurfaceFillPaint);
-        // The live blur shows the icons behind too: only add the glass rim and sheen on top.
-        if (glass) {
-            com.android.launcher3.axion.glass.AxGlass.drawPanelRim(
-                    canvas, this, mBlurBounds, mBlurCornerRadius);
-        }
+    }
+
+    /** Home or dock folder with liquid glass on. */
+    private boolean isAxGlassFolder() {
+        return mInfo != null && com.android.launcher3.axion.glass.AxGlass.isHomeContainer(mInfo.container)
+                && com.android.launcher3.axion.glass.AxGlass.isEnabled(getContext());
+    }
+
+    /** 0..1: frosted wallpaper drawn behind this folder (hides the home screen). */
+    private float mAxBackdrop = 0f;
+
+    public float getAxBackdrop() {
+        return mAxBackdrop;
+    }
+
+    private android.animation.Animator axBackdropAnimator(boolean opening) {
+        android.animation.ValueAnimator a = android.animation.ValueAnimator.ofFloat(
+                opening ? mAxBackdrop : mAxBackdrop, opening ? 1f : 0f);
+        a.setDuration(opening ? 260 : 200);
+        a.addUpdateListener(v -> {
+            mAxBackdrop = (float) v.getAnimatedValue();
+            if (getParent() instanceof View p) p.invalidate();
+        });
+        return a;
     }
 
     private boolean computeBlurGeometry(float fallbackCornerRadius) {

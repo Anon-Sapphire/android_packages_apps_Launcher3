@@ -496,6 +496,16 @@ public class DragLayer extends BaseDragLayer<Launcher> implements LauncherOverla
         super.dispatchDraw(canvas);
     }
 
+    @Override
+    protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+        // Liquid glass folder: a frosted wallpaper sheet between the home screen and the folder.
+        if (child instanceof com.android.launcher3.folder.Folder f && f.getAxBackdrop() > 0f
+                && child.getVisibility() == VISIBLE) {
+            com.android.launcher3.axion.glass.AxGlass.drawBackdrop(canvas, this, f.getAxBackdrop());
+        }
+        return super.drawChild(canvas, child, drawingTime);
+    }
+
     public Scrim getWorkspaceDragScrim() {
         return mWorkspaceDragScrim;
     }

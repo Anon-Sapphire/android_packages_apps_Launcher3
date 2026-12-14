@@ -104,6 +104,7 @@ public final class CosSettings {
         prefs(context).edit().putBoolean(KEY_GLASS, on).commit();
         if (on) com.android.launcher3.axion.glass.AxGlass.refresh(context);
         com.android.launcher3.AxDockBackground.refreshAll();
+        com.android.launcher3.axion.glass.AxGlassSwap.reapplyAll();
     }
 
     /** Whether icons sink and spring back when pressed (default on). */

@@ -73,21 +73,7 @@ public class ScrimView extends View implements Insettable {
         mBackgroundColor = color;
         updateSysUiColors();
         dispatchVisibilityListenersIfNeeded();
-        // Liquid glass drawer: the colour is drawn in onDraw over a frosted wallpaper instead.
-        super.setBackgroundColor(isAxGlassDrawer() ? Color.TRANSPARENT : color);
-    }
-
-    /** Liquid glass is on and the drawer is shown or animating. */
-    private boolean isAxGlassDrawer() {
-        if (!com.android.launcher3.axion.glass.AxGlass.isEnabled(getContext())) return false;
-        if (!(com.android.launcher3.views.ActivityContext.lookupContext(getContext())
-                instanceof com.android.launcher3.Launcher launcher)) {
-            return false;
-        }
-        com.android.launcher3.statemanager.StateManager<com.android.launcher3.LauncherState,
-                com.android.launcher3.Launcher> sm = launcher.getStateManager();
-        return sm.getState() == com.android.launcher3.LauncherState.ALL_APPS
-                || sm.getTargetState() == com.android.launcher3.LauncherState.ALL_APPS;
+        super.setBackgroundColor(color);
     }
 
     public int getBackgroundColor() {
@@ -108,14 +94,6 @@ public class ScrimView extends View implements Insettable {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        if (isAxGlassDrawer()) {
-            float target = com.android.launcher3.LauncherPrefsExt.allAppsBackgroundAlpha(
-                    getContext()) / 255f;
-            float a = Color.alpha(mBackgroundColor) / 255f;
-            float progress = target > 0f ? Math.min(1f, a / target) : 1f;
-            com.android.launcher3.axion.glass.AxGlass.drawBackdrop(canvas, this, progress);
-            canvas.drawColor(mBackgroundColor);
-        }
         if (mDrawingController != null) {
             mDrawingController.drawOnScrimWithScale(canvas, mHeaderScale);
         }

@@ -146,28 +146,6 @@ object AxGlass {
         return true
     }
 
-    private val backdropPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
-    private val backdropMatrix = android.graphics.Matrix()
-
-    /**
-     * Draws the frosted wallpaper over the whole of [view] (the drawer scrim) with [alpha]
-     * 0..1, instead of a live blur. Returns false when glass is off or not ready.
-     */
-    @JvmStatic
-    fun drawBackdrop(canvas: Canvas, view: View, alpha: Float): Boolean {
-        if (!isEnabled(view.context)) return false
-        val wp = wallpaper(view.context) ?: return false
-        val f = wp.frosted ?: return false
-        if (alpha <= 0f) return true
-        view.getLocationOnScreen(loc)
-        val inv = 1f / wp.scale
-        backdropMatrix.setScale(inv, inv)
-        backdropMatrix.postTranslate(-loc[0].toFloat(), -loc[1].toFloat())
-        backdropPaint.alpha = (alpha.coerceIn(0f, 1f) * 255).roundToInt()
-        canvas.drawBitmap(f, backdropMatrix, backdropPaint)
-        return true
-    }
-
     /** Forgets the glass background of [view] (glass switched off). */
     @JvmStatic
     fun clearBackground(view: View) {

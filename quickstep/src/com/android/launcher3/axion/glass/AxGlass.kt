@@ -118,8 +118,7 @@ object AxGlass {
                     view.viewTreeObserver.removeOnPreDrawListener(this)
                     return true
                 }
-                view.getLocationOnScreen(loc)
-                d.setScreenPosition(loc[0].toFloat(), loc[1].toFloat())
+                place(d, view, 0f, 0f)
                 return true
             }
         })
@@ -145,10 +144,25 @@ object AxGlass {
         if (isBroken) return false
         d.bounds = bounds
         d.radiusPx = radius
-        view.getLocationOnScreen(loc)
-        d.setScreenPosition(loc[0] + bounds.left.toFloat(), loc[1] + bounds.top.toFloat())
+        place(d, view, bounds.left.toFloat(), bounds.top.toFloat())
         d.draw(canvas)
         return true
+    }
+
+    private val placeMatrix = android.graphics.Matrix()
+    private val placePts = FloatArray(4)
+
+    /**
+     * Puts [d] at view-local ([x], [y]) on screen, including the view's own and its parents'
+     * scale (unlock / app-close zoom), so the glass keeps showing the wallpaper right behind it.
+     */
+    private fun place(d: AxLiquidGlassDrawable, view: View, x: Float, y: Float) {
+        placeMatrix.reset()
+        view.transformMatrixToGlobal(placeMatrix)
+        placePts[0] = x; placePts[1] = y; placePts[2] = x + 100f; placePts[3] = y
+        placeMatrix.mapPoints(placePts)
+        val scale = kotlin.math.hypot(placePts[2] - placePts[0], placePts[3] - placePts[1]) / 100f
+        d.setScreenPosition(placePts[0], placePts[1], if (scale > 0f) scale else 1f)
     }
 
     /** Forgets the glass background of [view] (glass switched off). */
@@ -172,8 +186,7 @@ object AxGlass {
             bounds.left.roundToInt(), bounds.top.roundToInt(),
             bounds.right.roundToInt(), bounds.bottom.roundToInt(),
         )
-        icon.getLocationOnScreen(loc)
-        d.setScreenPosition(loc[0] + bounds.left, loc[1] + bounds.top)
+        place(d, icon, bounds.left, bounds.top)
         d.draw(canvas)
         return true
     }

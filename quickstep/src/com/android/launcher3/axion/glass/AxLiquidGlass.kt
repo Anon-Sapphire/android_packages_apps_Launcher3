@@ -40,6 +40,7 @@ uniform float  texScale;     // screen px -> texture px
 
 uniform float2 boxSize;      // element size px
 uniform float2 boxPos;       // element top-left on screen px
+uniform float  viewScale;    // element px -> screen px (view zoom, e.g. unlock)
 uniform float  radius;       // corner radius px
 uniform float  squircle;     // 2.0 = circle corners, ~2.7 = smooth (iOS-like)
 
@@ -95,7 +96,7 @@ half4 main(float2 local) {
     float2 nrm;
     float d = glassDist(local - boxSize * 0.5, nrm);
     float inside = -d;
-    float2 scr = boxPos + local;
+    float2 scr = boxPos + local * viewScale;
 
     // Inner flat area: one blurred lookup.
     if (inside > bevel && inside > rimWidth) {
@@ -119,7 +120,7 @@ half4 main(float2 local) {
     // Lens: a quarter-circle height profile; slope grows towards the rim.
     float x = 1.0 - clamp(inside / bevel, 0.0, 1.0);       // 0 inner, 1 at edge
     float slope = 1.0 - sqrt(max(1.0 - x * x, 0.0));
-    float2 bent = scr - nrm * (slope * refraction);
+    float2 bent = scr - nrm * (slope * refraction * viewScale);
     float2 uv = bent * texScale;
 
     float3 c = frosted.eval(uv).rgb;
@@ -188,12 +189,47 @@ class AxGlassWallpaper(private val context: Context) {
         scale = downscale
         val w = max(1, (screenW * downscale).roundToInt())
         val h = max(1, (screenH * downscale).roundToInt())
-        val sharp = centerCrop(src.toBitmap(), w, h)
+        val full = src.toBitmap()
+        val shown = displayCrop(wm, full.width, full.height, screenW, screenH)
+        val sharp = centerCrop(
+            if (shown == null) full
+            else Bitmap.createBitmap(full, shown.left, shown.top, shown.width(), shown.height()),
+            w, h,
+        )
         // Body: saturated, with only a light blur mixed in (wallpaper stays readable through the glass).
         val body = blurSaturate(sharp, radiusPx = 10f * downscale * context.resources.displayMetrics.density, sat = 1.3f, keepSharp = 0.45f)
         // Swap without recycling: the RenderThread may still be sampling the old pair.
         frosted = body
         crisp = sharp
+    }
+
+    /**
+     * Area of the stored wallpaper the system shows on this screen (Android 15+ crops), trimmed
+     * to the screen aspect around its centre. Null when unknown: then the whole image is used.
+     */
+    private fun displayCrop(wm: WallpaperManager, bw: Int, bh: Int, sw: Int, sh: Int): android.graphics.Rect? {
+        val r = runCatching {
+            val m = WallpaperManager::class.java.getMethod(
+                "getBitmapCrops", List::class.java, Int::class.javaPrimitiveType,
+                Boolean::class.javaPrimitiveType,
+            )
+            @Suppress("UNCHECKED_CAST")
+            (m.invoke(wm, listOf(android.graphics.Point(sw, sh)), WallpaperManager.FLAG_SYSTEM, false)
+                as List<android.graphics.Rect>).firstOrNull()
+        }.getOrNull() ?: return null
+        val out = android.graphics.Rect(r)
+        if (!out.intersect(0, 0, bw, bh) || out.isEmpty) return null
+        val want = sw.toFloat() / sh
+        if (out.width().toFloat() / out.height() > want) {
+            val nw = (out.height() * want).roundToInt()
+            val l = out.centerX() - nw / 2
+            out.set(l, out.top, l + nw, out.bottom)
+        } else {
+            val nh = (out.width() / want).roundToInt()
+            val t = out.centerY() - nh / 2
+            out.set(out.left, t, out.right, t + nh)
+        }
+        return out
     }
 
     private fun centerCrop(b: Bitmap, w: Int, h: Int): Bitmap {
@@ -250,6 +286,7 @@ class AxLiquidGlassDrawable(
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = this@AxLiquidGlassDrawable.shader }
     private var screenX = 0f
     private var screenY = 0f
+    private var screenScale = 1f
     private var pressX = 0f
     private var pressY = 0f
     private var pressAmount = 0f
@@ -261,8 +298,10 @@ class AxLiquidGlassDrawable(
     /** Extra room drawn outside the bounds for the shadow. */
     val shadowOutset: Float get() = (style.shadowDp + style.shadowDropDp) * density
 
-    fun setScreenPosition(x: Float, y: Float) {
-        if (x != screenX || y != screenY) { screenX = x; screenY = y; invalidateSelf() }
+    fun setScreenPosition(x: Float, y: Float, scale: Float = 1f) {
+        if (x != screenX || y != screenY || scale != screenScale) {
+            screenX = x; screenY = y; screenScale = scale; invalidateSelf()
+        }
     }
 
     fun setPress(x: Float, y: Float, amount: Float) {
@@ -294,6 +333,7 @@ class AxLiquidGlassDrawable(
         shader.setFloatUniform("texScale", wallpaper.scale)
         shader.setFloatUniform("boxSize", b.width().toFloat(), b.height().toFloat())
         shader.setFloatUniform("boxPos", screenX, screenY)
+        shader.setFloatUniform("viewScale", screenScale)
         shader.setFloatUniform("radius", if (radiusPx >= 0f) radiusPx else style.radiusDp * d)
         shader.setFloatUniform("squircle", style.squircle)
         shader.setFloatUniform("bevel", style.bevelDp * d)

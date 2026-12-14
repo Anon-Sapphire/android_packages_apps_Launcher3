@@ -89,7 +89,6 @@ object AxGlass {
 
     private fun onTexturesChanged() {
         AxDockBackground.refreshAll()
-        AxGlassSwap.reapplyAll()
         for (v in folders.keys.toList()) v?.invalidate()
     }
 
@@ -171,34 +170,5 @@ object AxGlass {
         d.setScreenPosition(loc[0] + bounds.left, loc[1] + bounds.top)
         d.draw(canvas)
         return true
-    }
-}
-
-/**
- * Glass backgrounds that swap with a plain drawable (drawer search bar). Re-applied when
- * the switch or the wallpaper changes.
- */
-object AxGlassSwap {
-    private class Entry(val plain: android.graphics.drawable.Drawable?, val style: AxGlassStyle)
-    private val views = WeakHashMap<View, Entry>()
-
-    /** Remembers [view]'s plain background and applies glass if it is on. */
-    @JvmStatic
-    fun attach(view: View, style: AxGlassStyle) {
-        if (!views.containsKey(view)) views[view] = Entry(view.background, style)
-        apply(view)
-    }
-
-    @JvmStatic
-    fun reapplyAll() {
-        for (v in views.keys.toList()) v?.let { apply(it) }
-    }
-
-    private fun apply(view: View) {
-        val e = views[view] ?: return
-        val glass = if (AxGlass.isEnabled(view.context)) AxGlass.background(view, e.style) else null
-        if (glass == null) AxGlass.clearBackground(view)
-        val want = glass ?: e.plain
-        if (view.background !== want) view.background = want
     }
 }

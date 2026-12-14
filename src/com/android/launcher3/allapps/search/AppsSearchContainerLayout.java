@@ -89,8 +89,6 @@ public class AppsSearchContainerLayout extends ExtendedEditText
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         mAppsView.getAppsStore().addUpdateListener(this);
-        com.android.launcher3.axion.glass.AxGlassSwap.attach(this,
-                com.android.launcher3.axion.glass.AxGlassStyle.Companion.getSEARCH());
     }
 
     @Override

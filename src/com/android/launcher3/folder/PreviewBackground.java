@@ -442,7 +442,8 @@ public class PreviewBackground extends DelegatedCellDrawing {
         mPaint.setColor(colorOverride);
 
         RectF bounds = getBoundsAtScale(mScale);
-        if (mInvalidateDelegate instanceof FolderIcon
+        if (mInvalidateDelegate instanceof FolderIcon fi && fi.mInfo != null
+                && com.android.launcher3.axion.glass.AxGlass.isHomeContainer(fi.mInfo.container)
                 && com.android.launcher3.axion.glass.AxGlass.drawFolder(
                         canvas, mInvalidateDelegate, bounds)) {
             return;

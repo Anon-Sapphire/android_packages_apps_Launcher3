@@ -130,6 +130,12 @@ object AxGlass {
      * Draws a glass panel (open folder) into [canvas], local to [view], at [bounds] with
      * [radius] px corners. Returns false when glass is off, so the caller draws its own panel.
      */
+    /** Glass only on the home screen and the dock, not in the app drawer. */
+    @JvmStatic
+    fun isHomeContainer(container: Int): Boolean =
+        container == com.android.launcher3.LauncherSettings.Favorites.CONTAINER_DESKTOP ||
+            container == com.android.launcher3.LauncherSettings.Favorites.CONTAINER_HOTSEAT
+
     @JvmStatic
     fun drawPanel(canvas: Canvas, view: View, bounds: android.graphics.Rect, radius: Float): Boolean {
         if (!isEnabled(view.context) || bounds.isEmpty) return false

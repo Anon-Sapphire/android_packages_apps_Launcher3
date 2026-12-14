@@ -1953,7 +1953,8 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
     }
 
     private void drawFolderBackground(Canvas canvas, boolean drewBlur) {
-        if (com.android.launcher3.axion.glass.AxGlass.drawPanel(canvas, this,
+        if (mInfo != null && com.android.launcher3.axion.glass.AxGlass.isHomeContainer(mInfo.container)
+                && com.android.launcher3.axion.glass.AxGlass.drawPanel(canvas, this,
                 mBackground.getBounds(), mBackground.getCornerRadius())) {
             return;
         }

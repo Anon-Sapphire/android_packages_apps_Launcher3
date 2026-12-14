@@ -127,6 +127,25 @@ object AxGlass {
         return d
     }
 
+    /**
+     * Draws a glass panel (open folder) into [canvas], local to [view], at [bounds] with
+     * [radius] px corners. Returns false when glass is off, so the caller draws its own panel.
+     */
+    @JvmStatic
+    fun drawPanel(canvas: Canvas, view: View, bounds: android.graphics.Rect, radius: Float): Boolean {
+        if (!isEnabled(view.context) || bounds.isEmpty) return false
+        val d = folders[view] ?: newDrawable(view.context, AxGlassStyle.PANEL)?.also {
+            folders[view] = it
+        } ?: return false
+        if (isBroken) return false
+        d.bounds = bounds
+        d.radiusPx = radius
+        view.getLocationOnScreen(loc)
+        d.setScreenPosition(loc[0] + bounds.left.toFloat(), loc[1] + bounds.top.toFloat())
+        d.draw(canvas)
+        return true
+    }
+
     /** Forgets the glass background of [view] (glass switched off). */
     @JvmStatic
     fun clearBackground(view: View) {

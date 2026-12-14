@@ -169,6 +169,7 @@ data class AxGlassStyle(
         val FOLDER = AxGlassStyle()
         val SEARCH = AxGlassStyle(radiusDp = 999f, bevelDp = 10f, refractionDp = 7f)
         val DOCK = AxGlassStyle(radiusDp = 36f, tint = 0x26FFFFFF)
+        val PANEL = AxGlassStyle(radiusDp = 32f, bevelDp = 18f, refractionDp = 14f, tint = 0x2EFFFFFF)
     }
 }
 
@@ -181,7 +182,7 @@ class AxGlassWallpaper(private val context: Context) {
     @Volatile var frosted: Bitmap? = null; private set
     @Volatile var scale = 0.5f; private set
 
-    fun refresh(screenW: Int, screenH: Int, downscale: Float = 1f / 3f) {
+    fun refresh(screenW: Int, screenH: Int, downscale: Float = 0.5f) {
         val wm = WallpaperManager.getInstance(context)
         val src: Drawable = runCatching { wm.drawable }.getOrNull() ?: return
         scale = downscale
@@ -254,6 +255,9 @@ class AxLiquidGlassDrawable(
     private var pressAmount = 0f
     private var lastCrisp: Bitmap? = null
 
+    /** Corner radius in px; negative uses the style radius. */
+    var radiusPx = -1f
+
     /** Extra room drawn outside the bounds for the shadow. */
     val shadowOutset: Float get() = (style.shadowDp + style.shadowDropDp) * density
 
@@ -270,8 +274,8 @@ class AxLiquidGlassDrawable(
         val f = wallpaper.frosted ?: return
         if (c === lastCrisp) return
         lastCrisp = c
-        shader.setInputShader("crisp", BitmapShader(c, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP))
-        shader.setInputShader("frosted", BitmapShader(f, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP))
+        shader.setInputShader("crisp", linear(c))
+        shader.setInputShader("frosted", linear(f))
     }
 
     override fun draw(canvas: Canvas) {
@@ -290,7 +294,7 @@ class AxLiquidGlassDrawable(
         shader.setFloatUniform("texScale", wallpaper.scale)
         shader.setFloatUniform("boxSize", b.width().toFloat(), b.height().toFloat())
         shader.setFloatUniform("boxPos", screenX, screenY)
-        shader.setFloatUniform("radius", style.radiusDp * d)
+        shader.setFloatUniform("radius", if (radiusPx >= 0f) radiusPx else style.radiusDp * d)
         shader.setFloatUniform("squircle", style.squircle)
         shader.setFloatUniform("bevel", style.bevelDp * d)
         shader.setFloatUniform("refraction", style.refractionDp * d)
@@ -317,6 +321,11 @@ class AxLiquidGlassDrawable(
         canvas.drawRect(-o, -o, b.width() + o, b.height() + o, paint)
         canvas.restore()
     }
+
+    private fun linear(b: Bitmap) =
+        BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+            filterMode = BitmapShader.FILTER_MODE_LINEAR
+        }
 
     private fun argb(c: Int) = floatArrayOf(
         ((c shr 16) and 0xFF) / 255f, ((c shr 8) and 0xFF) / 255f,

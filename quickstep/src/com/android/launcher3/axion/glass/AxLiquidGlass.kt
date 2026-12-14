@@ -153,7 +153,7 @@ data class AxGlassStyle(
     val bevelDp: Float = 14f,
     val refractionDp: Float = 10f,
     val dispersion: Float = 0.08f,
-    val edgeSharp: Float = 0.8f,
+    val edgeSharp: Float = 0.5f,
     val saturation: Float = 1.6f,
     val bevelGlow: Float = 0.1f,
     val rimAmbient: Float = 0.12f,
@@ -197,7 +197,8 @@ class AxGlassWallpaper(private val context: Context) {
             w, h,
         )
         // Body: saturated, with only a light blur mixed in (wallpaper stays readable through the glass).
-        val body = blurSaturate(sharp, radiusPx = 10f * downscale * context.resources.displayMetrics.density, sat = 1.3f, keepSharp = 0.45f)
+        // Frosted body: a real frost, so the glass reads as a pane, not a hole in the screen.
+        val body = blurSaturate(sharp, radiusPx = 22f * downscale * context.resources.displayMetrics.density, sat = 1.3f, keepSharp = 0.12f)
         // Swap without recycling: the RenderThread may still be sampling the old pair.
         frosted = body
         crisp = sharp

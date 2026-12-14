@@ -1953,8 +1953,10 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
     }
 
     private void drawFolderBackground(Canvas canvas, boolean drewBlur) {
-        if (mInfo != null && com.android.launcher3.axion.glass.AxGlass.isHomeContainer(mInfo.container)
-                && com.android.launcher3.axion.glass.AxGlass.drawPanel(canvas, this,
+        final boolean glass = mInfo != null
+                && com.android.launcher3.axion.glass.AxGlass.isHomeContainer(mInfo.container);
+        // Without the live blur, the glass panel samples the wallpaper itself.
+        if (!drewBlur && glass && com.android.launcher3.axion.glass.AxGlass.drawPanel(canvas, this,
                 mBackground.getBounds(), mBackground.getCornerRadius())) {
             return;
         }
@@ -1965,6 +1967,11 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
         mBlurSurfaceFillPaint.setColor(AxBlurColors.surfaceEffect0(getContext()));
         canvas.drawRoundRect(
                 mBlurBounds, mBlurCornerRadius, mBlurCornerRadius, mBlurSurfaceFillPaint);
+        // The live blur shows the icons behind too: only add the glass rim and sheen on top.
+        if (glass) {
+            com.android.launcher3.axion.glass.AxGlass.drawPanelRim(
+                    canvas, this, mBlurBounds, mBlurCornerRadius);
+        }
     }
 
     private boolean computeBlurGeometry(float fallbackCornerRadius) {

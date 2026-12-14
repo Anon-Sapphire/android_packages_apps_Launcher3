@@ -149,6 +149,37 @@ object AxGlass {
         return true
     }
 
+    private val rimPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+    }
+    private val sheenPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    private val rimRect = RectF()
+
+    /**
+     * Glass rim and top sheen over a panel that already has its own live blur (open folder).
+     * Cheap: two gradient paints, no shader, no texture. Returns false when glass is off.
+     */
+    @JvmStatic
+    fun drawPanelRim(canvas: Canvas, view: View, bounds: RectF, radius: Float): Boolean {
+        if (!isEnabled(view.context) || bounds.isEmpty) return false
+        val d = view.resources.displayMetrics.density
+        val w = 1.6f * d
+        rimRect.set(bounds); rimRect.inset(w / 2f, w / 2f)
+        rimPaint.strokeWidth = w
+        rimPaint.shader = android.graphics.LinearGradient(
+            0f, bounds.top, 0f, bounds.bottom,
+            intArrayOf(0xCCFFFFFF.toInt(), 0x33FFFFFF, 0x66FFFFFF),
+            floatArrayOf(0f, 0.55f, 1f), android.graphics.Shader.TileMode.CLAMP,
+        )
+        sheenPaint.shader = android.graphics.LinearGradient(
+            0f, bounds.top, 0f, bounds.top + bounds.height() * 0.45f,
+            0x26FFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP,
+        )
+        canvas.drawRoundRect(bounds, radius, radius, sheenPaint)
+        canvas.drawRoundRect(rimRect, radius, radius, rimPaint)
+        return true
+    }
+
     private val placeMatrix = android.graphics.Matrix()
     private val placePts = FloatArray(4)
 

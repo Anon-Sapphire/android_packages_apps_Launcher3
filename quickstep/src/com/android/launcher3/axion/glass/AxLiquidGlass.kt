@@ -1,0 +1,330 @@
+/*
+ * Copyright (C) 2026 AxionOS sapphire
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Liquid glass surfaces for Launcher3 (folders, search pill, dock).
+ *
+ * Design: no live blur. The wallpaper is sampled from two cached bitmaps that are
+ * rebuilt only when the wallpaper changes:
+ *   - [crisp]  : downscaled wallpaper, used where the glass edge bends the background
+ *   - [frosted]: same wallpaper, softly blurred and saturated, used for the glass body
+ * Each glass element is then a single AGSL pass: squircle shape, lens refraction near
+ * the edge, slight colour dispersion, a two-sided specular rim, a drop shadow and a
+ * touch highlight. Cost per frame is one shader over the element's bounds.
+ */
+package com.android.launcher3.axion.glass
+
+import android.app.WallpaperManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
+import android.graphics.RenderEffect
+import android.graphics.RenderNode
+import android.graphics.RuntimeShader
+import android.graphics.Shader
+import android.graphics.drawable.Drawable
+import androidx.core.graphics.drawable.toBitmap
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+object AxLiquidGlassShader {
+
+    const val SRC = """
+uniform shader crisp;        // wallpaper, sharp
+uniform shader frosted;      // wallpaper, blurred + saturated
+uniform float  texScale;     // screen px -> texture px
+
+uniform float2 boxSize;      // element size px
+uniform float2 boxPos;       // element top-left on screen px
+uniform float  radius;       // corner radius px
+uniform float  squircle;     // 2.0 = circle corners, ~2.7 = smooth (iOS-like)
+
+uniform float  bevel;        // width of the curved edge px
+uniform float  refraction;   // how far the edge pulls the background inward px
+uniform float  dispersion;   // 0..1 colour split at the edge
+uniform float  edgeSharp;    // 0..1 how much crisp image shows on the edge
+uniform float  saturation;   // edge saturation
+
+uniform float4 tintColor;    // rgba overlay
+uniform float4 rimColor;     // rgb + strength
+uniform float  rimWidth;     // px
+uniform float  rimBack;      // strength of the rim on the side away from the light
+uniform float  rimAmbient;   // rim light that does not depend on direction
+uniform float  rimFalloff;   // how tightly the rim follows the light direction
+uniform float  bevelGlow;    // extra light on the curved edge facing the light
+uniform float2 pressGlowAmt; // (whole element, spot)
+uniform float2 light;        // unit vector to the light, y down
+
+uniform float  shadowSize;   // px
+uniform float  shadowDrop;   // px down
+uniform float  shadowAlpha;
+
+uniform float4 press;        // x, y local px, amount 0..1, radius px
+
+// p-norm rounded box: distance (neg inside) + outward normal.
+float glassDist(float2 p, out float2 nrm) {
+    float2 hs = boxSize * 0.5;
+    float r = min(radius, min(hs.x, hs.y));
+    float2 q = abs(p) - (hs - r);
+    float2 sgn = float2(p.x >= 0.0 ? 1.0 : -1.0, p.y >= 0.0 ? 1.0 : -1.0);
+    if (q.x <= 0.0 || q.y <= 0.0) {
+        if (q.x > q.y) { nrm = float2(sgn.x, 0.0); return q.x - r; }
+        nrm = float2(0.0, sgn.y); return q.y - r;
+    }
+    float2 t = q / r;
+    float k = squircle;
+    float m = pow(pow(t.x, k) + pow(t.y, k), 1.0 / k);
+    float2 grad = pow(t, float2(k - 1.0)) * pow(m, 1.0 - k);
+    float gl = max(length(grad), 1e-4);
+    nrm = sgn * grad / gl;
+    return (m - 1.0) * r / gl;
+}
+
+float3 pressGlow(float2 local) {
+    if (press.z <= 0.0) return float3(0.0);
+    float d = distance(local, press.xy);
+    float spot = 1.0 - smoothstep(press.w * 0.35, press.w, d);
+    return float3(press.z * (pressGlowAmt.x + pressGlowAmt.y * spot));
+}
+
+half4 main(float2 local) {
+    float2 nrm;
+    float d = glassDist(local - boxSize * 0.5, nrm);
+    float inside = -d;
+    float2 scr = boxPos + local;
+
+    // Inner flat area: one blurred lookup.
+    if (inside > bevel && inside > rimWidth) {
+        float3 c = mix(frosted.eval(scr * texScale).rgb, tintColor.rgb, tintColor.a);
+        c += pressGlow(local);
+        return half4(half3(clamp(c, 0.0, 1.0)), 1.0);
+    }
+
+    // Anti-aliased coverage + floating shadow outside.
+    float cover = clamp(0.5 - d, 0.0, 1.0);
+    float sh = 0.0;
+    if (cover < 1.0) {
+        float2 nn;
+        float ds = glassDist(local - float2(0.0, shadowDrop) - boxSize * 0.5, nn);
+        float f = clamp(1.0 - ds / shadowSize, 0.0, 1.0);
+        sh = shadowAlpha * f * f * (1.0 - cover);
+        if (cover <= 0.0) return half4(0.0, 0.0, 0.0, half(sh));
+    }
+    inside = max(inside, 0.0);
+
+    // Lens: a quarter-circle height profile; slope grows towards the rim.
+    float x = 1.0 - clamp(inside / bevel, 0.0, 1.0);       // 0 inner, 1 at edge
+    float slope = 1.0 - sqrt(max(1.0 - x * x, 0.0));
+    float2 bent = scr - nrm * (slope * refraction);
+    float2 uv = bent * texScale;
+
+    float3 c = frosted.eval(uv).rgb;
+    if (slope > 0.0) {
+        float2 off = nrm * (slope * refraction * dispersion * texScale);
+        float3 e = float3(crisp.eval(uv - off).r, crisp.eval(uv).g, crisp.eval(uv + off).b);
+        float lum = dot(e, float3(0.299, 0.587, 0.114));
+        e = clamp(mix(float3(lum), e, saturation), 0.0, 1.0);
+        c = mix(c, e, edgeSharp * smoothstep(0.0, 1.0, x));
+    }
+    c = mix(c, tintColor.rgb, tintColor.a);
+
+    // Two-sided specular rim (light side strong, far side weaker).
+    float face = dot(nrm, light);
+    float lit = pow(max(face, 0.0), rimFalloff) + rimBack * pow(max(-face, 0.0), rimFalloff);
+    float ring = 1.0 - clamp(inside / rimWidth, 0.0, 1.0);
+    float rim = ring * ring * (rimAmbient + lit) + bevelGlow * slope * lit;
+    c += rimColor.rgb * rimColor.a * rim;
+    c += pressGlow(local);
+    c = clamp(c, 0.0, 1.0);
+    return half4(half3(c * cover), half(cover + sh));
+}
+"""
+}
+
+/** Glass look presets. Values are in dp and converted with the display density. */
+data class AxGlassStyle(
+    val radiusDp: Float = 28f,
+    val squircle: Float = 2.7f,
+    val bevelDp: Float = 14f,
+    val refractionDp: Float = 10f,
+    val dispersion: Float = 0.08f,
+    val edgeSharp: Float = 0.8f,
+    val saturation: Float = 1.6f,
+    val bevelGlow: Float = 0.1f,
+    val rimAmbient: Float = 0.12f,
+    val rimFalloff: Float = 2.0f,
+    val tint: Int = 0x1FFFFFFF,
+    val rim: Int = 0xB3FFFFFF.toInt(),
+    val rimWidthDp: Float = 2.5f,
+    val rimBack: Float = 0.55f,
+    val shadowDp: Float = 14f,
+    val shadowDropDp: Float = 4f,
+    val shadowAlpha: Float = 0.22f,
+) {
+    companion object {
+        val FOLDER = AxGlassStyle()
+        val SEARCH = AxGlassStyle(radiusDp = 999f, bevelDp = 10f, refractionDp = 7f)
+        val DOCK = AxGlassStyle(radiusDp = 36f, tint = 0x26FFFFFF)
+    }
+}
+
+/**
+ * Keeps the two wallpaper textures. Call [refresh] on wallpaper change
+ * (WallpaperManager.OnColorsChangedListener / ACTION_WALLPAPER_CHANGED).
+ */
+class AxGlassWallpaper(private val context: Context) {
+    @Volatile var crisp: Bitmap? = null; private set
+    @Volatile var frosted: Bitmap? = null; private set
+    @Volatile var scale = 0.5f; private set
+
+    fun refresh(screenW: Int, screenH: Int, downscale: Float = 1f / 3f) {
+        val wm = WallpaperManager.getInstance(context)
+        val src: Drawable = runCatching { wm.drawable }.getOrNull() ?: return
+        scale = downscale
+        val w = max(1, (screenW * downscale).roundToInt())
+        val h = max(1, (screenH * downscale).roundToInt())
+        val sharp = centerCrop(src.toBitmap(), w, h)
+        // Body: saturated, with only a light blur mixed in (wallpaper stays readable through the glass).
+        val body = blurSaturate(sharp, radiusPx = 10f * downscale * context.resources.displayMetrics.density, sat = 1.3f, keepSharp = 0.45f)
+        // Swap without recycling: the RenderThread may still be sampling the old pair.
+        frosted = body
+        crisp = sharp
+    }
+
+    private fun centerCrop(b: Bitmap, w: Int, h: Int): Bitmap {
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val s = max(w / b.width.toFloat(), h / b.height.toFloat())
+        val c = Canvas(out)
+        c.translate((w - b.width * s) / 2f, (h - b.height * s) / 2f)
+        c.scale(s, s)
+        c.drawBitmap(b, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
+        return out
+    }
+
+    /** One-time GPU blur via RenderNode, then read back to a bitmap. */
+    private fun blurSaturate(src: Bitmap, radiusPx: Float, sat: Float, keepSharp: Float): Bitmap {
+        val node = RenderNode("axGlassFrost").apply {
+            setPosition(0, 0, src.width, src.height)
+            setRenderEffect(RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.MIRROR))
+        }
+        val rc = node.beginRecording()
+        val cm = ColorMatrix().apply { setSaturation(sat) }
+        rc.drawBitmap(src, 0f, 0f, Paint().apply { colorFilter = ColorMatrixColorFilter(cm) })
+        node.endRecording()
+        val hw = android.graphics.HardwareRenderer().apply {
+            setContentRoot(node)
+        }
+        val reader = android.media.ImageReader.newInstance(
+            src.width, src.height, android.graphics.PixelFormat.RGBA_8888, 1,
+            android.hardware.HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or
+                android.hardware.HardwareBuffer.USAGE_GPU_COLOR_OUTPUT,
+        )
+        hw.setSurface(reader.surface)
+        hw.createRenderRequest().setWaitForPresent(true).syncAndDraw()
+        val img = reader.acquireNextImage()
+        val out = Bitmap.wrapHardwareBuffer(img.hardwareBuffer!!, null)!!
+            .copy(Bitmap.Config.ARGB_8888, true)
+        img.close(); reader.close(); hw.destroy(); node.discardDisplayList()
+        // Mix part of the sharp (saturated) image back in, so the body is only lightly blurred.
+        Canvas(out).drawBitmap(src, 0f, 0f, Paint().apply {
+            alpha = (keepSharp * 255).toInt()
+            colorFilter = ColorMatrixColorFilter(cm)
+        })
+        return out
+    }
+}
+
+/** Draws one glass element. Set bounds, call [setScreenPosition] when it moves. */
+class AxLiquidGlassDrawable(
+    private val wallpaper: AxGlassWallpaper,
+    private val style: AxGlassStyle,
+    private val density: Float,
+) : Drawable() {
+
+    private val shader = RuntimeShader(AxLiquidGlassShader.SRC)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = this@AxLiquidGlassDrawable.shader }
+    private var screenX = 0f
+    private var screenY = 0f
+    private var pressX = 0f
+    private var pressY = 0f
+    private var pressAmount = 0f
+    private var lastCrisp: Bitmap? = null
+
+    /** Extra room drawn outside the bounds for the shadow. */
+    val shadowOutset: Float get() = (style.shadowDp + style.shadowDropDp) * density
+
+    fun setScreenPosition(x: Float, y: Float) {
+        if (x != screenX || y != screenY) { screenX = x; screenY = y; invalidateSelf() }
+    }
+
+    fun setPress(x: Float, y: Float, amount: Float) {
+        pressX = x; pressY = y; pressAmount = amount; invalidateSelf()
+    }
+
+    private fun bindTextures() {
+        val c = wallpaper.crisp ?: return
+        val f = wallpaper.frosted ?: return
+        if (c === lastCrisp) return
+        lastCrisp = c
+        shader.setInputShader("crisp", BitmapShader(c, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP))
+        shader.setInputShader("frosted", BitmapShader(f, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP))
+    }
+
+    override fun draw(canvas: Canvas) {
+        if (wallpaper.crisp == null || AxGlass.isBroken) return
+        try {
+            drawGlass(canvas)
+        } catch (t: Throwable) {
+            AxGlass.markBroken(t)
+        }
+    }
+
+    private fun drawGlass(canvas: Canvas) {
+        bindTextures()
+        val b = bounds
+        val d = density
+        shader.setFloatUniform("texScale", wallpaper.scale)
+        shader.setFloatUniform("boxSize", b.width().toFloat(), b.height().toFloat())
+        shader.setFloatUniform("boxPos", screenX, screenY)
+        shader.setFloatUniform("radius", style.radiusDp * d)
+        shader.setFloatUniform("squircle", style.squircle)
+        shader.setFloatUniform("bevel", style.bevelDp * d)
+        shader.setFloatUniform("refraction", style.refractionDp * d)
+        shader.setFloatUniform("dispersion", style.dispersion)
+        shader.setFloatUniform("edgeSharp", style.edgeSharp)
+        shader.setFloatUniform("saturation", style.saturation)
+        shader.setFloatUniform("tintColor", argb(style.tint))
+        shader.setFloatUniform("rimColor", argb(style.rim))
+        shader.setFloatUniform("rimWidth", style.rimWidthDp * d)
+        shader.setFloatUniform("rimBack", style.rimBack)
+        shader.setFloatUniform("rimAmbient", style.rimAmbient)
+        shader.setFloatUniform("rimFalloff", style.rimFalloff)
+        shader.setFloatUniform("bevelGlow", style.bevelGlow)
+        shader.setFloatUniform("pressGlowAmt", 0.08f, 0.15f)
+        shader.setFloatUniform("light", -0.6f, -0.8f)
+        shader.setFloatUniform("shadowSize", style.shadowDp * d)
+        shader.setFloatUniform("shadowDrop", style.shadowDropDp * d)
+        shader.setFloatUniform("shadowAlpha", style.shadowAlpha)
+        shader.setFloatUniform("press", pressX, pressY, pressAmount, 90f * d)
+
+        val o = shadowOutset
+        canvas.save()
+        canvas.translate(b.left.toFloat(), b.top.toFloat())
+        canvas.drawRect(-o, -o, b.width() + o, b.height() + o, paint)
+        canvas.restore()
+    }
+
+    private fun argb(c: Int) = floatArrayOf(
+        ((c shr 16) and 0xFF) / 255f, ((c shr 8) and 0xFF) / 255f,
+        (c and 0xFF) / 255f, ((c ushr 24) and 0xFF) / 255f,
+    )
+
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha; invalidateSelf() }
+    override fun setColorFilter(cf: android.graphics.ColorFilter?) {}
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+}

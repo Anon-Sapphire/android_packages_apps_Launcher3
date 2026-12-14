@@ -3599,7 +3599,6 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
         Point tmpPos = new Point();
         Rect tmpRect = new Rect();
         Rect fallbackCrop = new Rect();
-        SurfaceTransaction cosTransaction = new SurfaceTransaction();
         ValueAnimator closingAnimator = ValueAnimator.ofFloat(0, 1);
         closingAnimator.addListener(new CosCloseAnimation(mLauncher, closingAnimator::end));
         int duration = CLOSING_TRANSITION_DURATION_MS;
@@ -3624,7 +3623,9 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
 
             @Override
             public void onUpdate(float percent, boolean initOnly) {
-                SurfaceTransaction transaction = cosTransaction;
+                // A fresh transaction per frame: the applier hands the previous one to the
+                // RenderThread, so writing into it again here races with that apply.
+                SurfaceTransaction transaction = new SurfaceTransaction();
                 for (int i = appTargets.length - 1; i >= 0; i--) {
                     RemoteAnimationTarget target = appTargets[i];
                     SurfaceProperties builder = transaction.forSurface(target.leash);

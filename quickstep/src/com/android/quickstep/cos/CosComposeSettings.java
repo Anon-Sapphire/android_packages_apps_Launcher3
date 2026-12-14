@@ -46,6 +46,7 @@ public final class CosComposeSettings {
     private static MutableState sOrigin;
     private static MutableState sDock;
     private static MutableState sPress;
+    private static MutableState sGlass;
 
     private CosComposeSettings() { }
 
@@ -77,6 +78,8 @@ public final class CosComposeSettings {
                         CosSettings.dockBackground(context), null, 2, null);
                 sPress = (MutableState) state.invoke(null,
                         CosSettings.iconPressFeedback(context), null, 2, null);
+                sGlass = (MutableState) state.invoke(null,
+                        CosSettings.liquidGlass(context), null, 2, null);
             }
             row(composer, "ColorOS app animations",
                     "Open, close, back and home motion. The home screen restarts.",
@@ -92,6 +95,9 @@ public final class CosComposeSettings {
             row(composer, "Dock background",
                     "Translucent panel behind the dock icons",
                     sDock, value -> CosSettings.setDockBackground(context, value));
+            row(composer, "Liquid glass",
+                    "Glass dock and folders that refract the wallpaper",
+                    sGlass, value -> CosSettings.setLiquidGlass(context, value));
             row(composer, "Icon press effect",
                     "Icons sink when held and spring back when released",
                     sPress, value -> CosSettings.setIconPressFeedback(context, value));

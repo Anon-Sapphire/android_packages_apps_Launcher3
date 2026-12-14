@@ -33,6 +33,7 @@ public final class CosSettings {
     public static final String KEY_UNLOCK_ORIGIN = "pref_unlock_origin_style";
     public static final String KEY_DOCK = "pref_dock_background";
     public static final String KEY_PRESS = "pref_icon_press_feedback";
+    public static final String KEY_GLASS = "pref_liquid_glass";
 
     private static final String PREFS = "cos_animations";
     private static final String PROP_UNLOCK = "persist.sys.ax.unlock_anim";
@@ -92,6 +93,19 @@ public final class CosSettings {
         return prefs(context).getBoolean(KEY_DOCK, true);
     }
 
+    /** Whether the dock and folder icons use liquid glass (default off). */
+    public static boolean liquidGlass(Context context) {
+        if (context == null) return false;
+        return prefs(context).getBoolean(KEY_GLASS, false);
+    }
+
+    /** Saves the liquid glass switch and redraws the dock and folders right away. */
+    public static void setLiquidGlass(Context context, boolean on) {
+        prefs(context).edit().putBoolean(KEY_GLASS, on).commit();
+        if (on) com.android.launcher3.axion.glass.AxGlass.refresh(context);
+        com.android.launcher3.AxDockBackground.refreshAll();
+    }
+
     /** Whether icons sink and spring back when pressed (default on). */
     public static boolean iconPressFeedback(Context context) {
         Boolean press = sPress;
@@ -148,6 +162,9 @@ public final class CosSettings {
         add(home, context, KEY_DOCK, "Dock background",
                 "Translucent panel behind the dock icons",
                 dockBackground(context), false);
+        add(home, context, KEY_GLASS, "Liquid glass",
+                "Glass dock and folders that refract the wallpaper",
+                liquidGlass(context), false);
         add(home, context, KEY_PRESS, "Icon press effect",
                 "Icons sink when held and spring back when released",
                 iconPressFeedback(context), false);
@@ -162,7 +179,9 @@ public final class CosSettings {
         pref.setSummary(summary);
         pref.setChecked(checked);
         pref.setOnPreferenceChangeListener((Preference p, Object value) -> {
-            if (KEY_DOCK.equals(key)) {
+            if (KEY_GLASS.equals(key)) {
+                setLiquidGlass(context, (Boolean) value);
+            } else if (KEY_DOCK.equals(key)) {
                 setDockBackground(context, (Boolean) value);
             } else if (KEY_PRESS.equals(key)) {
                 setIconPressFeedback(context, (Boolean) value);

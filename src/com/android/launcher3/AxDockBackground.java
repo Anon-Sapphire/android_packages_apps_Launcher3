@@ -68,6 +68,18 @@ public final class AxDockBackground {
 
     private static void update(Hotseat hotseat) {
         View icons = hotseat.getShortcutsAndWidgets();
+        if (!hotseat.isHasVerticalHotseat()
+                && com.android.launcher3.axion.glass.AxGlass.isEnabled(hotseat.getContext())) {
+            android.graphics.drawable.Drawable glass =
+                    com.android.launcher3.axion.glass.AxGlass.background(icons,
+                            com.android.launcher3.axion.glass.AxGlassStyle.Companion.getDOCK());
+            if (glass != null) {
+                if (icons.getBackground() != glass) icons.setBackground(glass);
+                return;
+            }
+        } else {
+            com.android.launcher3.axion.glass.AxGlass.clearBackground(icons);
+        }
         boolean enabled = !hotseat.isHasVerticalHotseat()
                 && CosSettings.dockBackground(hotseat.getContext());
         if (!enabled) {

@@ -80,7 +80,7 @@ public class ScrimView extends View implements Insettable {
     /** Liquid glass is on and the drawer is shown or animating. */
     private boolean isAxGlassDrawer() {
         if (!com.android.launcher3.axion.glass.AxGlass.isEnabled(getContext())) return false;
-        if (!(com.android.launcher3.views.ActivityContext.lookupContext(getContext())
+        if (!(com.android.launcher3.views.ActivityContext.lookupContextNoThrow(getContext())
                 instanceof com.android.launcher3.Launcher launcher)) {
             return false;
         }

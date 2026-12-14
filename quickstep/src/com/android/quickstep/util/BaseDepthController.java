@@ -382,6 +382,12 @@ public class BaseDepthController implements LauncherPrefChangeListener {
         int previousBlur = mCurrentBlur;
         int newBlur = mCrossWindowBlursEnabled && !hasOpaqueBg && !mPauseBlurs ? (int) (blurAmount
                 * mMaxBlurRadius) : 0;
+        // Liquid glass drawer uses a pre-blurred wallpaper on the scrim: no live blur per frame.
+        if (newBlur > 0 && com.android.launcher3.axion.glass.AxGlass.isEnabled(mLauncher)) {
+            LauncherState s = mLauncher.getStateManager().getState();
+            LauncherState t = mLauncher.getStateManager().getTargetState();
+            if (s == LauncherState.ALL_APPS || t == LauncherState.ALL_APPS) newBlur = 0;
+        }
         int delta = Math.abs(newBlur - previousBlur);
         if (skipSimilarBlur && delta < Utilities.dpToPx(1) && newBlur != 0 && previousBlur != 0
                 && blurAmount != 1f) {

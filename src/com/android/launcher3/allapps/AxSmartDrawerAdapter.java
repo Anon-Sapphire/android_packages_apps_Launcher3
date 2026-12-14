@@ -157,6 +157,13 @@ public final class AxSmartDrawerAdapter {
         private final LinearLayout mPreviewContainer;
         private final boolean mRowCard;
 
+        @Override
+        protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            com.android.launcher3.axion.glass.AxGlassSwap.attach(this,
+                    com.android.launcher3.axion.glass.AxGlassStyle.Companion.getFOLDER());
+        }
+
         CardView(ActivityContext activityContext, ViewGroup parent, boolean rowCard) {
             super(activityContext.asContext());
             mRowCard = rowCard;

@@ -190,10 +190,13 @@ class AxGlassWallpaper(private val context: Context) {
         val w = max(1, (screenW * downscale).roundToInt())
         val h = max(1, (screenH * downscale).roundToInt())
         val full = src.toBitmap()
-        val shown = displayCrop(wm, full.width, full.height, screenW, screenH)
+        val shown = zoomCrop(
+            displayCrop(wm, full.width, full.height, screenW, screenH)
+                ?: aspectCrop(full.width, full.height, screenW, screenH),
+            wallpaperZoom(),
+        )
         val sharp = centerCrop(
-            if (shown == null) full
-            else Bitmap.createBitmap(full, shown.left, shown.top, shown.width(), shown.height()),
+            Bitmap.createBitmap(full, shown.left, shown.top, shown.width(), shown.height()),
             w, h,
         )
         // Body: saturated, with only a light blur mixed in (wallpaper stays readable through the glass).
@@ -231,6 +234,39 @@ class AxGlassWallpaper(private val context: Context) {
             out.set(out.left, t, out.right, t + nh)
         }
         return out
+    }
+
+    /**
+     * The home screen shows the wallpaper zoomed in by config_wallpaperMaxScale (1.3 on Axion)
+     * around its centre. Match it so the glass shows what is really behind it.
+     */
+    private fun wallpaperZoom(): Float = runCatching {
+        val res = android.content.res.Resources.getSystem()
+        val id = res.getIdentifier("config_wallpaperMaxScale", "dimen", "android")
+        if (id == 0) 1f else res.getFloat(id)
+    }.getOrDefault(1f).coerceIn(1f, 2f)
+
+    private fun zoomCrop(r: android.graphics.Rect, zoom: Float): android.graphics.Rect {
+        if (zoom <= 1f) return r
+        val nw = max(1, (r.width() / zoom).roundToInt())
+        val nh = max(1, (r.height() / zoom).roundToInt())
+        val l = r.centerX() - nw / 2
+        val t = r.centerY() - nh / 2
+        return android.graphics.Rect(l, t, l + nw, t + nh)
+    }
+
+    /** Centre part of the image with the screen aspect (what a centre-crop would show). */
+    private fun aspectCrop(bw: Int, bh: Int, sw: Int, sh: Int): android.graphics.Rect {
+        val want = sw.toFloat() / sh
+        return if (bw.toFloat() / bh > want) {
+            val nw = (bh * want).roundToInt()
+            val l = (bw - nw) / 2
+            android.graphics.Rect(l, 0, l + nw, bh)
+        } else {
+            val nh = (bw / want).roundToInt()
+            val t = (bh - nh) / 2
+            android.graphics.Rect(0, t, bw, t + nh)
+        }
     }
 
     private fun centerCrop(b: Bitmap, w: Int, h: Int): Bitmap {

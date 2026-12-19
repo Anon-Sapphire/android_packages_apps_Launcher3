@@ -49,6 +49,7 @@ uniform float  refraction;   // how far the edge pulls the background inward px
 uniform float  dispersion;   // 0..1 colour split at the edge
 uniform float  edgeSharp;    // 0..1 how much crisp image shows on the edge
 uniform float  saturation;   // edge saturation
+uniform float  clearBody;    // 1: see-through body, only the edge bends the wallpaper
 
 uniform float4 tintColor;    // rgba overlay
 uniform float4 rimColor;     // rgb + strength
@@ -100,6 +101,12 @@ half4 main(float2 local) {
 
     // Inner flat area: one blurred lookup.
     if (inside > bevel && inside > rimWidth) {
+        if (clearBody > 0.5) {
+            // The real wallpaper behind the view shows through, so no texture lookup here.
+            float3 g = pressGlow(local);
+            return half4(half3(clamp(tintColor.rgb * tintColor.a + g, 0.0, 1.0)),
+                    half(clamp(max(tintColor.a, g.r), 0.0, 1.0)));
+        }
         float3 c = mix(frosted.eval(scr * texScale).rgb, tintColor.rgb, tintColor.a);
         c += pressGlow(local);
         return half4(half3(clamp(c, 0.0, 1.0)), 1.0);
@@ -123,7 +130,7 @@ half4 main(float2 local) {
     float2 bent = scr - nrm * (slope * refraction * viewScale);
     float2 uv = bent * texScale;
 
-    float3 c = frosted.eval(uv).rgb;
+    float3 c = clearBody > 0.5 ? crisp.eval(uv).rgb : frosted.eval(uv).rgb;
     if (slope > 0.0) {
         float2 off = nrm * (slope * refraction * dispersion * texScale);
         float3 e = float3(crisp.eval(uv - off).r, crisp.eval(uv).g, crisp.eval(uv + off).b);
@@ -155,6 +162,7 @@ data class AxGlassStyle(
     val dispersion: Float = 0.08f,
     val edgeSharp: Float = 0.5f,
     val saturation: Float = 1.6f,
+    val clearBody: Boolean = false,
     val bevelGlow: Float = 0.1f,
     val rimAmbient: Float = 0.12f,
     val rimFalloff: Float = 2.0f,
@@ -167,9 +175,17 @@ data class AxGlassStyle(
     val shadowAlpha: Float = 0.22f,
 ) {
     companion object {
-        val FOLDER = AxGlassStyle()
+        /** Clear glass: thick lens edge, dark tint, thin even rim. */
+        private val CLEAR = AxGlassStyle(
+            clearBody = true, bevelDp = 24f, refractionDp = 46f, dispersion = 0.14f,
+            edgeSharp = 1f, saturation = 1.15f, tint = 0x40000000,
+            rim = 0x99FFFFFF.toInt(), rimWidthDp = 1.6f, rimAmbient = 0.45f, rimBack = 0.8f,
+            bevelGlow = 0.06f, shadowAlpha = 0.12f,
+        )
+        val FOLDER = CLEAR.copy(bevelDp = 15f, refractionDp = 26f)
         val SEARCH = AxGlassStyle(radiusDp = 999f, bevelDp = 10f, refractionDp = 7f)
-        val DOCK = AxGlassStyle(radiusDp = 36f, tint = 0x26FFFFFF)
+        // Capsule: the shader limits the radius to half the height.
+        val DOCK = CLEAR.copy(radiusDp = 999f, squircle = 2f)
         val PANEL = AxGlassStyle(radiusDp = 32f, bevelDp = 18f, refractionDp = 14f, tint = 0x2EFFFFFF)
     }
 }
@@ -378,6 +394,7 @@ class AxLiquidGlassDrawable(
         shader.setFloatUniform("dispersion", style.dispersion)
         shader.setFloatUniform("edgeSharp", style.edgeSharp)
         shader.setFloatUniform("saturation", style.saturation)
+        shader.setFloatUniform("clearBody", if (style.clearBody) 1f else 0f)
         shader.setFloatUniform("tintColor", argb(style.tint))
         shader.setFloatUniform("rimColor", argb(style.rim))
         shader.setFloatUniform("rimWidth", style.rimWidthDp * d)

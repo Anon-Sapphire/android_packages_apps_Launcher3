@@ -153,6 +153,79 @@ half4 main(float2 local) {
 """
 }
 
+/**
+ * Clear glass: tint, edge light, rim and shadow only. It samples nothing, the real wallpaper
+ * shows through, so it can not drift from the wallpaper while that zooms or fades
+ * (unlock, recents, app drawer, app close).
+ */
+object AxClearGlassShader {
+
+    const val SRC = """
+uniform float2 boxSize;      // element size px
+uniform float  radius;       // corner radius px
+uniform float  squircle;     // 2.0 = circle corners, ~2.7 = smooth
+uniform float  bevel;        // width of the curved edge px
+uniform float4 tintColor;    // rgba overlay
+uniform float4 rimColor;     // rgb + strength
+uniform float  rimWidth;     // px
+uniform float  rimBack;      // rim on the side away from the light
+uniform float  rimAmbient;   // rim light that does not depend on direction
+uniform float  rimFalloff;   // how tightly the rim follows the light direction
+uniform float  edgeLight;    // soft light on the curved edge
+uniform float2 light;        // unit vector to the light, y down
+uniform float  shadowSize;   // px
+uniform float  shadowDrop;   // px down
+uniform float  shadowAlpha;
+
+float glassDist(float2 p, out float2 nrm) {
+    float2 hs = boxSize * 0.5;
+    float r = min(radius, min(hs.x, hs.y));
+    float2 q = abs(p) - (hs - r);
+    float2 sgn = float2(p.x >= 0.0 ? 1.0 : -1.0, p.y >= 0.0 ? 1.0 : -1.0);
+    if (q.x <= 0.0 || q.y <= 0.0) {
+        if (q.x > q.y) { nrm = float2(sgn.x, 0.0); return q.x - r; }
+        nrm = float2(0.0, sgn.y); return q.y - r;
+    }
+    float2 t = q / r;
+    float k = squircle;
+    float m = pow(pow(t.x, k) + pow(t.y, k), 1.0 / k);
+    float2 grad = pow(t, float2(k - 1.0)) * pow(m, 1.0 - k);
+    float gl = max(length(grad), 1e-4);
+    nrm = sgn * grad / gl;
+    return (m - 1.0) * r / gl;
+}
+
+half4 main(float2 local) {
+    float2 nrm;
+    float d = glassDist(local - boxSize * 0.5, nrm);
+    float inside = -d;
+    if (inside > bevel && inside > rimWidth) {
+        return half4(half3(tintColor.rgb * tintColor.a), half(tintColor.a));
+    }
+    float cover = clamp(0.5 - d, 0.0, 1.0);
+    float sh = 0.0;
+    if (cover < 1.0) {
+        float2 nn;
+        float ds = glassDist(local - float2(0.0, shadowDrop) - boxSize * 0.5, nn);
+        float f = clamp(1.0 - ds / shadowSize, 0.0, 1.0);
+        sh = shadowAlpha * f * f * (1.0 - cover);
+        if (cover <= 0.0) return half4(0.0, 0.0, 0.0, half(sh));
+    }
+    inside = max(inside, 0.0);
+    float x = 1.0 - clamp(inside / bevel, 0.0, 1.0);       // 0 inner, 1 at edge
+    float slope = 1.0 - sqrt(max(1.0 - x * x, 0.0));
+    float face = dot(nrm, light);
+    float lit = pow(max(face, 0.0), rimFalloff) + rimBack * pow(max(-face, 0.0), rimFalloff);
+    float ring = 1.0 - clamp(inside / rimWidth, 0.0, 1.0);
+    float glow = clamp(rimColor.a * ring * ring * (rimAmbient + lit)
+            + edgeLight * slope * (0.35 + 0.65 * lit), 0.0, 1.0);
+    float a = tintColor.a;
+    float3 c = tintColor.rgb * a * (1.0 - glow) + rimColor.rgb * glow;
+    return half4(half3(c * cover), half((a + glow - a * glow) * cover + sh));
+}
+"""
+}
+
 /** Glass look presets. Values are in dp and converted with the display density. */
 data class AxGlassStyle(
     val radiusDp: Float = 28f,
@@ -164,6 +237,7 @@ data class AxGlassStyle(
     val saturation: Float = 1.6f,
     val clearBody: Boolean = false,
     val bevelGlow: Float = 0.1f,
+    val edgeLight: Float = 0.3f,
     val rimAmbient: Float = 0.12f,
     val rimFalloff: Float = 2.0f,
     val tint: Int = 0x1FFFFFFF,
@@ -175,7 +249,7 @@ data class AxGlassStyle(
     val shadowAlpha: Float = 0.22f,
 ) {
     companion object {
-        /** Clear glass: thick lens edge, dark tint, thin even rim. */
+        /** Clear glass: see-through, dark tint, lit edge, thin even rim. */
         private val CLEAR = AxGlassStyle(
             clearBody = true, bevelDp = 24f, refractionDp = 46f, dispersion = 0.14f,
             edgeSharp = 1f, saturation = 1.15f, tint = 0x40000000,
@@ -186,7 +260,8 @@ data class AxGlassStyle(
         val SEARCH = AxGlassStyle(radiusDp = 999f, bevelDp = 10f, refractionDp = 7f)
         // Capsule: the shader limits the radius to half the height.
         val DOCK = CLEAR.copy(radiusDp = 999f, squircle = 2f)
-        val PANEL = AxGlassStyle(radiusDp = 32f, bevelDp = 18f, refractionDp = 14f, tint = 0x2EFFFFFF)
+        // Open folder: the same clear glass, over the frosted sheet that hides the home screen.
+        val PANEL = CLEAR.copy(radiusDp = 32f, bevelDp = 18f)
     }
 }
 
@@ -335,7 +410,10 @@ class AxLiquidGlassDrawable(
     private val density: Float,
 ) : Drawable() {
 
-    private val shader = RuntimeShader(AxLiquidGlassShader.SRC)
+    /** Clear glass needs no wallpaper texture and does not depend on the screen position. */
+    private val clear = style.clearBody
+    private val shader =
+        RuntimeShader(if (clear) AxClearGlassShader.SRC else AxLiquidGlassShader.SRC)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = this@AxLiquidGlassDrawable.shader }
     private var screenX = 0f
     private var screenY = 0f
@@ -352,6 +430,7 @@ class AxLiquidGlassDrawable(
     val shadowOutset: Float get() = (style.shadowDp + style.shadowDropDp) * density
 
     fun setScreenPosition(x: Float, y: Float, scale: Float = 1f) {
+        if (clear) return
         if (x != screenX || y != screenY || scale != screenScale) {
             screenX = x; screenY = y; screenScale = scale; invalidateSelf()
         }
@@ -371,7 +450,7 @@ class AxLiquidGlassDrawable(
     }
 
     override fun draw(canvas: Canvas) {
-        if (wallpaper.crisp == null || AxGlass.isBroken) return
+        if ((!clear && wallpaper.crisp == null) || AxGlass.isBroken) return
         try {
             drawGlass(canvas)
         } catch (t: Throwable) {
@@ -380,34 +459,38 @@ class AxLiquidGlassDrawable(
     }
 
     private fun drawGlass(canvas: Canvas) {
-        bindTextures()
         val b = bounds
         val d = density
-        shader.setFloatUniform("texScale", wallpaper.scale)
         shader.setFloatUniform("boxSize", b.width().toFloat(), b.height().toFloat())
-        shader.setFloatUniform("boxPos", screenX, screenY)
-        shader.setFloatUniform("viewScale", screenScale)
+        if (clear) {
+            shader.setFloatUniform("edgeLight", style.edgeLight)
+        } else {
+            bindTextures()
+            shader.setFloatUniform("texScale", wallpaper.scale)
+            shader.setFloatUniform("boxPos", screenX, screenY)
+            shader.setFloatUniform("viewScale", screenScale)
+            shader.setFloatUniform("refraction", style.refractionDp * d)
+            shader.setFloatUniform("dispersion", style.dispersion)
+            shader.setFloatUniform("edgeSharp", style.edgeSharp)
+            shader.setFloatUniform("saturation", style.saturation)
+            shader.setFloatUniform("clearBody", 0f)
+            shader.setFloatUniform("bevelGlow", style.bevelGlow)
+            shader.setFloatUniform("pressGlowAmt", 0.08f, 0.15f)
+            shader.setFloatUniform("press", pressX, pressY, pressAmount, 90f * d)
+        }
         shader.setFloatUniform("radius", if (radiusPx >= 0f) radiusPx else style.radiusDp * d)
         shader.setFloatUniform("squircle", style.squircle)
         shader.setFloatUniform("bevel", style.bevelDp * d)
-        shader.setFloatUniform("refraction", style.refractionDp * d)
-        shader.setFloatUniform("dispersion", style.dispersion)
-        shader.setFloatUniform("edgeSharp", style.edgeSharp)
-        shader.setFloatUniform("saturation", style.saturation)
-        shader.setFloatUniform("clearBody", if (style.clearBody) 1f else 0f)
         shader.setFloatUniform("tintColor", argb(style.tint))
         shader.setFloatUniform("rimColor", argb(style.rim))
         shader.setFloatUniform("rimWidth", style.rimWidthDp * d)
         shader.setFloatUniform("rimBack", style.rimBack)
         shader.setFloatUniform("rimAmbient", style.rimAmbient)
         shader.setFloatUniform("rimFalloff", style.rimFalloff)
-        shader.setFloatUniform("bevelGlow", style.bevelGlow)
-        shader.setFloatUniform("pressGlowAmt", 0.08f, 0.15f)
         shader.setFloatUniform("light", -0.6f, -0.8f)
         shader.setFloatUniform("shadowSize", style.shadowDp * d)
         shader.setFloatUniform("shadowDrop", style.shadowDropDp * d)
         shader.setFloatUniform("shadowAlpha", style.shadowAlpha)
-        shader.setFloatUniform("press", pressX, pressY, pressAmount, 90f * d)
 
         val o = shadowOutset
         canvas.save()

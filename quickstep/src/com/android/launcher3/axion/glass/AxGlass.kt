@@ -93,7 +93,9 @@ object AxGlass {
     }
 
     private fun newDrawable(context: Context, style: AxGlassStyle): AxLiquidGlassDrawable? {
-        val wp = wallpaper(context) ?: return null
+        // Clear glass shows the real wallpaper, so it does not wait for the textures.
+        val ready = wallpaper(context)
+        val wp = ready ?: (if (style.clearBody) wallpaper else null) ?: return null
         return try {
             AxLiquidGlassDrawable(wp, style, context.resources.displayMetrics.density)
         } catch (t: Throwable) {
@@ -138,6 +140,8 @@ object AxGlass {
     @JvmStatic
     fun drawPanel(canvas: Canvas, view: View, bounds: android.graphics.Rect, radius: Float): Boolean {
         if (!isEnabled(view.context) || bounds.isEmpty) return false
+        // Without the frosted sheet the home icons would show through the panel.
+        if (wallpaper(view.context)?.frosted == null) return false
         val d = folders[view] ?: newDrawable(view.context, AxGlassStyle.PANEL)?.also {
             folders[view] = it
         } ?: return false

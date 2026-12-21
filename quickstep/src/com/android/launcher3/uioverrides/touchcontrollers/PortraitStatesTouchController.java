@@ -219,6 +219,7 @@ public class PortraitStatesTouchController extends AbstractStateChangeTouchContr
     protected void onReinitToState(LauncherState newToState) {
         super.onReinitToState(newToState);
         if (Flags.allAppsBlur() && mLauncher.isAllAppsBackgroundBlurEnabled()
+                && !com.android.launcher3.axion.glass.AxGlass.isClearDrawer(mLauncher)
                 && newToState == ALL_APPS) {
             // About to start blurring during swipe to All Apps; prepare the renderer.
             ((QuickstepLauncher) mLauncher).getDepthController().setEarlyWakeup(true);

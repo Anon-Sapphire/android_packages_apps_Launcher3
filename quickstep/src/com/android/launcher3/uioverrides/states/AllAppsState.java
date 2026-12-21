@@ -46,6 +46,8 @@ public class AllAppsState extends LauncherState {
 
     private static final int STATE_FLAGS =
             FLAG_WORKSPACE_INACCESSIBLE | FLAG_CLOSE_POPUPS | FLAG_HOTSEAT_INACCESSIBLE;
+    /** Light dim over the wallpaper, so that the names below the cards can be read. */
+    private static final int CLEAR_DRAWER_DIM = 0x26000000;
     private static final long BACK_CUJ_TIMEOUT_MS = TimeUnit.SECONDS.toMillis(5);
 
 
@@ -156,6 +158,10 @@ public class AllAppsState extends LauncherState {
     @Override
     protected <DEVICE_PROFILE_CONTEXT extends Context & ActivityContext>
             float getDepthUnchecked(DEVICE_PROFILE_CONTEXT context) {
+        if (com.android.launcher3.axion.glass.AxGlass.isClearDrawer(context)) {
+            // Sharp wallpaper that does not move, so that the glass shows what is behind it.
+            return 0f;
+        }
         if (context.getDeviceProfile().shouldShowAllAppsOnSheet()) {
             return 1f;
         } else {
@@ -178,6 +184,7 @@ public class AllAppsState extends LauncherState {
             @Override
             public float getPageAlpha(int pageIndex) {
                 return isWorkspaceVisible(launcher.getDeviceProfile())
+                        && !com.android.launcher3.axion.glass.AxGlass.isClearDrawer(launcher)
                         ? superPageAlphaProvider.getPageAlpha(pageIndex)
                         : 0;
             }
@@ -187,7 +194,8 @@ public class AllAppsState extends LauncherState {
     @Override
     public int getVisibleElements(LauncherUiState launcherUiState) {
         int elements = ALL_APPS_CONTENT | FLOATING_SEARCH_BAR;
-        if (isWorkspaceVisible(launcherUiState.getDeviceProfileRef().getValue())) {
+        if (isWorkspaceVisible(launcherUiState.getDeviceProfileRef().getValue())
+                && !com.android.launcher3.axion.glass.AxGlass.isClearDrawer()) {
             elements |= HOTSEAT_ICONS;
         }
         return elements;
@@ -222,6 +230,9 @@ public class AllAppsState extends LauncherState {
 
     @Override
     public ScrimColors getWorkspaceScrimColor(Launcher launcher) {
+        if (com.android.launcher3.axion.glass.AxGlass.isClearDrawer(launcher)) {
+            return new ScrimColors(CLEAR_DRAWER_DIM, /* foregroundColor */ Color.TRANSPARENT);
+        }
         int backgroundColor;
         if (!launcher.getDeviceProfile().shouldShowAllAppsOnSheet()) {
             backgroundColor = launcher.getResources().getColor(R.color.materialColorSurfaceDim);

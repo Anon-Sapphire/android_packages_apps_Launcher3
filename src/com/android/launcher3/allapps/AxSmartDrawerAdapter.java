@@ -142,6 +142,11 @@ public final class AxSmartDrawerAdapter {
         }
 
         void bind(AlphabeticalAppsList apps, AxSmartDrawerCategory category) {
+            boolean clear = com.android.launcher3.axion.glass.AxGlass.isClearDrawer(getContext());
+            mTitleView.setTextColor(clear ? android.graphics.Color.WHITE : mTextColor);
+            mCountView.setTextColor(clear ? 0xD9FFFFFF : mSubtextColor);
+            ((ImageButton) getChildAt(0)).setColorFilter(
+                    clear ? android.graphics.Color.WHITE : mTextColor);
             mTitleView.setText(category.getTitle());
             mCountView.setText(getResources().getQuantityString(
                     R.plurals.all_apps_folder_app_count, category.getApps().size(),
@@ -158,6 +163,8 @@ public final class AxSmartDrawerAdapter {
         private final LinearLayout mPreviewContainer;
         private final boolean mRowCard;
         private final GradientDrawable mPlainBackground;
+        private boolean mStyled;
+        private boolean mClear;
 
         CardView(ActivityContext activityContext, ViewGroup parent, boolean rowCard) {
             super(activityContext.asContext());
@@ -175,7 +182,7 @@ public final class AxSmartDrawerAdapter {
             setLayoutParams(layoutParams);
 
             mTitleView = new TextView(getContext());
-            onGlassChanged();
+            mTitleView.setTextColor(Themes.getAttrColor(getContext(), android.R.attr.textColorPrimary));
             mTitleView.setTextSize(14);
             mTitleView.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             addView(mTitleView, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -189,20 +196,56 @@ public final class AxSmartDrawerAdapter {
                     ViewGroup.LayoutParams.WRAP_CONTENT);
             previewLp.topMargin = dp(parent, 12);
             addView(mPreviewContainer, previewLp);
+            onGlassChanged();
         }
 
-        /** Clear glass over the wallpaper, or the plain card while glass is off. */
+        /**
+         * On the clear drawer the glass holds only the icons and the name stands below it.
+         * Otherwise the card is a plain box around both.
+         */
         @Override
         public void onGlassChanged() {
             android.graphics.drawable.Drawable glass =
-                    com.android.launcher3.axion.glass.AxGlass.cardBackground(this);
-            android.graphics.drawable.Drawable background =
-                    glass != null ? glass : mPlainBackground;
-            if (getBackground() != background) setBackground(background);
-            // The outline of the glass is a plain rectangle, it cuts its own corners.
-            setClipToOutline(glass == null);
-            mTitleView.setTextColor(glass != null ? android.graphics.Color.WHITE
+                    com.android.launcher3.axion.glass.AxGlass.drawerBackground(mPreviewContainer,
+                            com.android.launcher3.axion.glass.AxGlassStyle.Companion.getCARD());
+            boolean clear = glass != null;
+            if (mPreviewContainer.getBackground() != glass) mPreviewContainer.setBackground(glass);
+            if (mStyled && mClear == clear) return;
+            mStyled = true;
+            mClear = clear;
+            int padding = dp(this, CARD_PADDING_DP);
+            int outer = clear ? 0 : padding;
+            int inner = clear ? dp(this, 14) : 0;
+            int side = dp(this, clear ? 8 : 6);
+            ViewGroup.MarginLayoutParams margins =
+                    (ViewGroup.MarginLayoutParams) getLayoutParams();
+            margins.leftMargin = side;
+            margins.rightMargin = side;
+            setLayoutParams(margins);
+            setBackground(clear ? null : mPlainBackground);
+            setClipToOutline(!clear);
+            setClipChildren(!clear);
+            setPadding(outer, outer, outer, outer);
+            setMinimumHeight(clear ? 0 : dp(this, mRowCard ? 132 : 196));
+            mPreviewContainer.setPadding(inner, inner, inner, inner);
+            LayoutParams previewLp = (LayoutParams) mPreviewContainer.getLayoutParams();
+            previewLp.topMargin = clear ? 0 : dp(this, 12);
+            mPreviewContainer.setLayoutParams(previewLp);
+
+            removeView(mTitleView);
+            LayoutParams titleLp = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (clear) {
+                titleLp.topMargin = dp(this, 8);
+                titleLp.bottomMargin = dp(this, 6);
+            }
+            addView(mTitleView, clear ? 1 : 0, titleLp);
+            mTitleView.setGravity(clear ? Gravity.CENTER_HORIZONTAL : Gravity.START);
+            mTitleView.setTypeface(Typeface.DEFAULT, clear ? Typeface.NORMAL : Typeface.BOLD);
+            mTitleView.setTextColor(clear ? android.graphics.Color.WHITE
                     : Themes.getAttrColor(getContext(), android.R.attr.textColorPrimary));
+            // The name stands on the wallpaper itself.
+            mTitleView.setShadowLayer(clear ? dp(this, 3) : 0, 0, 0, 0x80000000);
         }
 
         void bind(ActivityContext activityContext, AlphabeticalAppsList apps,

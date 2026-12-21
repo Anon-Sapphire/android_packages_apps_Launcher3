@@ -158,7 +158,7 @@ half4 main(float2 local) {
  * of the wallpaper like a drop of water. That picture only fits while the wallpaper stands still at
  * the home screen zoom, so [bend] fades it out while the wallpaper zooms, and only tint, edge light,
  * rim and shadow are left. The open folder lies on the frosted sheet, so its body draws the sharp
- * picture as well. At most one texture read per pixel.
+ * picture as well. One texture read per pixel, three where the colours are split.
  */
 object AxClearGlassShader {
 
@@ -171,6 +171,7 @@ uniform float  refraction;   // how far the edge pulls the picture inward px
 uniform float  bend;         // 0: see-through edge, 1: bent picture on the edge
 uniform float  body;         // 1: the body shows the picture too
 uniform float  edgeTint;     // part of the tint that is left at the edge
+uniform float  dispersion;   // 0..1 colour split where the picture is bent most
 
 uniform float2 boxSize;      // element size px
 uniform float  radius;       // corner radius px
@@ -243,7 +244,13 @@ half4 main(float2 local) {
     float show = max(body, bend * smoothstep(0.0, 0.25, x));
     if (show > 0.0) {
         float2 uv = (scr - nrm * (slope * refraction * viewScale)) * texScale;
-        c += float3(crisp.eval(uv).rgb) * ((1.0 - t) * show);
+        float3 p = float3(crisp.eval(uv).rgb);
+        if (dispersion > 0.0 && slope > 0.15) {
+            float2 off = nrm * (slope * refraction * viewScale * texScale * dispersion);
+            p.r = float(crisp.eval(uv + off).r);
+            p.b = float(crisp.eval(uv - off).b);
+        }
+        c += p * ((1.0 - t) * show);
         a = mix(t, 1.0, show);
     }
     c = c * (1.0 - glow) + rimColor.rgb * glow;
@@ -282,7 +289,7 @@ data class AxGlassStyle(
     companion object {
         /** Clear glass: see-through, dark tint, edge that bends the wallpaper, thin even rim. */
         private val CLEAR = AxGlassStyle(
-            clearBody = true, bevelDp = 24f, refractionDp = 46f, dispersion = 0.14f,
+            clearBody = true, bevelDp = 24f, refractionDp = 46f, dispersion = 0f,
             edgeSharp = 1f, saturation = 1.15f, tint = 0x40000000,
             rim = 0x99FFFFFF.toInt(), rimWidthDp = 1.6f, rimAmbient = 0.45f, rimBack = 0.8f,
             bevelGlow = 0.06f, shadowAlpha = 0.12f, edgeLight = 0.12f,
@@ -299,8 +306,15 @@ data class AxGlassStyle(
             radiusDp = 32f, bevelDp = 40f, refractionDp = 80f, tint = 0x73000000,
             edgeTint = 0.3f, pictureBody = true,
         )
-        // Category cards of the app drawer, over the blurred screen.
-        val CARD = PANEL.copy(radiusDp = 28f, tint = 0x66000000)
+        // Category cards and the search bar of the app drawer, straight over the wallpaper.
+        val CARD = CLEAR.copy(
+            radiusDp = 32f, bevelDp = 30f, refractionDp = 60f, tint = 0x38000000, dispersion = 0.05f,
+            shadowAlpha = 0f,
+        )
+        val DRAWER_SEARCH = CLEAR.copy(
+            radiusDp = 999f, squircle = 2f, bevelDp = 18f, refractionDp = 36f, tint = 0x38000000,
+            shadowAlpha = 0f,
+        )
     }
 }
 
@@ -528,6 +542,7 @@ class AxLiquidGlassDrawable(
             }
             shader.setFloatUniform("edgeLight", style.edgeLight)
             shader.setFloatUniform("edgeTint", style.edgeTint)
+            shader.setFloatUniform("dispersion", style.dispersion)
             shader.setFloatUniform("bend", if (picture == null || wallpaper.isLive) 0f else bend)
             shader.setFloatUniform("body", if (picture != null && style.pictureBody) 1f else 0f)
         } else {

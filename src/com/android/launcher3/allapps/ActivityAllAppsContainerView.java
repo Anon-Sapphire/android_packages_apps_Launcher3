@@ -152,6 +152,9 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
     protected WorkProfileManager mWorkManager;
     protected final PrivateProfileManager mPrivateProfileManager;
     protected final Point mFastScrollerOffset = new Point();
+    /** How much the theme colour covers the wallpaper behind the results of a search. */
+    private static final int CLEAR_DRAWER_SEARCH_ALPHA = 215;
+
     protected final int mScrimColor;
     protected final float mHeaderThreshold;
     protected final AllAppsSearchUiDelegate mSearchUiDelegate;
@@ -494,6 +497,9 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
                 /* onEndRunnable = */ () -> {
                     mIsSearching = goingToSearch;
                     updateSearchResultsVisibility();
+                    if (updateClearSearchBar()) {
+                        invalidateHeader();
+                    }
                     int previousPage = getCurrentPage();
                     if (mRebindAdaptersAfterSearchAnimation) {
                         rebindAdapters(false);
@@ -926,6 +932,9 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
             mTabsProtectionAlpha = tabsAlpha;
             invalidateHeader();
         }
+        if (updateClearSearchBar()) {
+            return;
+        }
         getSearchView().setBackgroundResource(R.drawable.bg_all_apps_searchbox);
         if (mSearchUiManager.getEditText() == null) {
             return;
@@ -940,7 +949,30 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
         mSearchUiManager.setBackgroundVisibility(bgVisible, 1 - prog);
     }
 
+    /** Gives the search bar the look of the clear drawer. Returns false if it has its plain look. */
+    private boolean updateClearSearchBar() {
+        View bar = getSearchView();
+        android.graphics.drawable.Drawable glass =
+                com.android.launcher3.axion.glass.AxGlass.drawerBackground(bar,
+                        com.android.launcher3.axion.glass.AxGlassStyle.Companion
+                                .getDRAWER_SEARCH());
+        if (bar instanceof android.widget.TextView textView) {
+            textView.setHintTextColor(glass != null && !isSearching() ? Color.WHITE
+                    : Themes.getAttrColor(getContext(), R.attr.allAppsSearchTextColor));
+        }
+        if (glass == null) {
+            return false;
+        }
+        if (bar.getBackground() != glass) {
+            bar.setBackground(glass);
+        }
+        return true;
+    }
+
     protected int getHeaderColor(float blendRatio) {
+        if (com.android.launcher3.axion.glass.AxGlass.isClearDrawer(getContext())) {
+            return Color.TRANSPARENT;
+        }
         if (!mActivityContext.getDeviceProfile().shouldShowAllAppsOnSheet()) {
             return ColorUtils.setAlphaComponent(
                     ColorUtils.blendARGB(mScrimColor, mHeaderProtectionColor, blendRatio),
@@ -1589,6 +1621,14 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
     @Override
     public void drawOnScrimWithScaleAndBottomOffset(
             Canvas canvas, float scale, @Px int bottomOffsetPx) {
+        if (com.android.launcher3.axion.glass.AxGlass.isClearDrawer(getContext())) {
+            // Nothing but the wallpaper behind the cards. Search results need a calm background.
+            if (getVisibility() == VISIBLE && isSearching()) {
+                canvas.drawColor(ColorUtils.setAlphaComponent(mScrimColor,
+                        (int) (getAlpha() * CLEAR_DRAWER_SEARCH_ALPHA)));
+            }
+            return;
+        }
         final View panel = mBottomSheetBackground;
         final boolean hasBottomSheet = panel.getVisibility() == VISIBLE;
         final float translationY = ((View) panel.getParent()).getTranslationY();

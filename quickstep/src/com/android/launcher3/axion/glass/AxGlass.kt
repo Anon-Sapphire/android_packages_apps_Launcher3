@@ -16,6 +16,7 @@ import android.view.View
 import android.view.ViewTreeObserver
 import android.view.WindowManager
 import com.android.launcher3.AxDockBackground
+import com.android.launcher3.allapps.AxSmartDrawerManager
 import com.android.launcher3.util.Executors
 import com.android.quickstep.cos.CosSettings
 import java.util.WeakHashMap
@@ -39,6 +40,7 @@ object AxGlass {
 
     private var wallpaper: AxGlassWallpaper? = null
     private var listening = false
+    private var appContext: Context? = null
     private val refreshing = AtomicBoolean(false)
     private val backgrounds = WeakHashMap<View, AxLiquidGlassDrawable>()
     private val folders = WeakHashMap<View, AxLiquidGlassDrawable>()
@@ -102,6 +104,7 @@ object AxGlass {
             addUpdateListener {
                 bend = it.animatedValue as Float
                 for (d in backgrounds.values.toList()) d?.bend = bend
+                for (d in cards.values.toList()) d?.bend = bend
                 for (v in folders.keys.toList()) v?.invalidate()
             }
             start()
@@ -152,26 +155,42 @@ object AxGlass {
         AxDockBackground.refreshAll()
         for (v in folders.keys.toList()) v?.invalidate()
         for (v in cards.keys.toList()) {
-            (v as? Card)?.onGlassChanged()
+            ((v as? Card) ?: (v?.parent as? Card))?.onGlassChanged()
             v?.invalidate()
         }
     }
 
     /**
-     * Glass for a category card of the app drawer. Null while glass is off or there is no still
-     * wallpaper, then the card keeps its plain look. [Card.onGlassChanged] tells when to ask again.
+     * The category page of the app drawer lies straight on the still wallpaper: no blur, no zoom,
+     * no home screen behind it. Only with the glass switch on and without a live wallpaper.
      */
     @JvmStatic
-    fun cardBackground(view: View): AxLiquidGlassDrawable? {
+    fun isClearDrawer(context: Context?): Boolean {
+        if (context == null) return false
+        if (appContext == null) appContext = context.applicationContext ?: context
+        if (!isEnabled(context) || !AxSmartDrawerManager.isEnabled(context)) return false
+        wallpaper(context)
+        return wallpaper?.isLive != true
+    }
+
+    /** For callers without a context. */
+    @JvmStatic
+    fun isClearDrawer(): Boolean = isClearDrawer(appContext)
+
+    /**
+     * Glass for [view], a part of the clear drawer. Null when the drawer has its plain look. The
+     * [Card] that is or holds [view] is told when to ask again.
+     */
+    @JvmStatic
+    fun drawerBackground(view: View, style: AxGlassStyle): AxLiquidGlassDrawable? {
         val old = cards[view]
         if (!cards.containsKey(view)) cards[view] = null
-        if (!isEnabled(view.context)) return null
-        val wp = wallpaper(view.context) ?: return null
-        if (wp.isLive) return null
+        if (!isClearDrawer(view.context)) return null
         if (old != null) return old
-        val d = newDrawable(view.context, AxGlassStyle.CARD) ?: return null
+        val d = newDrawable(view.context, style) ?: return null
+        d.bend = bend
         cards[view] = d
-        follow(view, d) { view.background === d }
+        follow(view, d) { bend > 0f && view.background === d }
         return d
     }
 

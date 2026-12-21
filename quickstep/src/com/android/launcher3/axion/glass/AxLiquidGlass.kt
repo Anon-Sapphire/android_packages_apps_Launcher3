@@ -172,6 +172,9 @@ uniform float  bend;         // 0: see-through edge, 1: bent picture on the edge
 uniform float  body;         // 1: the body shows the picture too
 uniform float  edgeTint;     // part of the tint that is left at the edge
 uniform float  dispersion;   // 0..1 colour split where the picture is bent most
+uniform float  saturation;   // how strong the colours are at the edge, 1 = as they are
+uniform float4 press;        // finger: x, y local px, amount 0..1, radius px
+uniform float2 pressGlowAmt; // light on the whole element, extra light below the finger
 
 uniform float2 boxSize;      // element size px
 uniform float  radius;       // corner radius px
@@ -212,12 +215,19 @@ half4 main(float2 local) {
     float d = glassDist(local - boxSize * 0.5, nrm);
     float inside = -d;
     float2 scr = boxPos + local * viewScale;
+    float touch = 0.0;
+    if (press.z > 0.0) {
+        float spot = 1.0 - smoothstep(press.w * 0.35, press.w, distance(local, press.xy));
+        touch = press.z * (pressGlowAmt.x + pressGlowAmt.y * spot);
+    }
     if (inside > bevel && inside > rimWidth) {
+        float3 m = tintColor.rgb * tintColor.a;
+        float ma = tintColor.a;
         if (body > 0.5) {
-            return half4(half3(mix(float3(crisp.eval(scr * texScale).rgb), tintColor.rgb,
-                    tintColor.a)), 1.0);
+            m += float3(crisp.eval(scr * texScale).rgb) * (1.0 - ma);
+            ma = 1.0;
         }
-        return half4(half3(tintColor.rgb * tintColor.a), half(tintColor.a));
+        return half4(half3(m * (1.0 - touch) + touch), half(ma + touch - ma * touch));
     }
     float cover = clamp(0.5 - d, 0.0, 1.0);
     float sh = 0.0;
@@ -235,7 +245,7 @@ half4 main(float2 local) {
     float lit = pow(max(face, 0.0), rimFalloff) + rimBack * pow(max(-face, 0.0), rimFalloff);
     float ring = 1.0 - clamp(inside / rimWidth, 0.0, 1.0);
     float glow = clamp(rimColor.a * ring * ring * (rimAmbient + lit)
-            + edgeLight * slope * (0.35 + 0.65 * lit), 0.0, 1.0);
+            + edgeLight * slope * (0.35 + 0.65 * lit) + touch, 0.0, 1.0);
 
     // What lies below the light: the tint alone, or the tinted picture where it is bent.
     float t = tintColor.a * mix(1.0, edgeTint, smoothstep(0.0, 1.0, x));
@@ -246,10 +256,13 @@ half4 main(float2 local) {
         float2 uv = (scr - nrm * (slope * refraction * viewScale)) * texScale;
         float3 p = float3(crisp.eval(uv).rgb);
         if (dispersion > 0.0 && slope > 0.15) {
-            float2 off = nrm * (slope * refraction * viewScale * texScale * dispersion);
+            float2 off = nrm * ((slope - 0.15) / 0.85 * refraction * viewScale * texScale
+                    * dispersion);
             p.r = float(crisp.eval(uv + off).r);
             p.b = float(crisp.eval(uv - off).b);
         }
+        float lum = dot(p, float3(0.299, 0.587, 0.114));
+        p = clamp(mix(float3(lum), p, mix(1.0, saturation, smoothstep(0.0, 1.0, x))), 0.0, 1.0);
         c += p * ((1.0 - t) * show);
         a = mix(t, 1.0, show);
     }
@@ -289,8 +302,8 @@ data class AxGlassStyle(
     companion object {
         /** Clear glass: see-through, dark tint, edge that bends the wallpaper, thin even rim. */
         private val CLEAR = AxGlassStyle(
-            clearBody = true, bevelDp = 24f, refractionDp = 46f, dispersion = 0f,
-            edgeSharp = 1f, saturation = 1.15f, tint = 0x40000000,
+            clearBody = true, bevelDp = 24f, refractionDp = 46f, dispersion = 0.08f,
+            edgeSharp = 1f, saturation = 1.6f, tint = 0x40000000,
             rim = 0x99FFFFFF.toInt(), rimWidthDp = 1.6f, rimAmbient = 0.45f, rimBack = 0.8f,
             bevelGlow = 0.06f, shadowAlpha = 0.12f, edgeLight = 0.12f,
         )
@@ -308,7 +321,7 @@ data class AxGlassStyle(
         )
         // Category cards and the search bar of the app drawer, straight over the wallpaper.
         val CARD = CLEAR.copy(
-            radiusDp = 32f, bevelDp = 30f, refractionDp = 60f, tint = 0x38000000, dispersion = 0.05f,
+            radiusDp = 32f, bevelDp = 30f, refractionDp = 60f, tint = 0x38000000,
             shadowAlpha = 0f,
         )
         val DRAWER_SEARCH = CLEAR.copy(
@@ -503,6 +516,15 @@ class AxLiquidGlassDrawable(
         return false
     }
 
+    /** Whether the point on the screen lies on the glass, as it was last placed. */
+    fun contains(x: Float, y: Float): Boolean =
+        x >= screenX && x < screenX + bounds.width() * screenScale &&
+            y >= screenY && y < screenY + bounds.height() * screenScale
+
+    /** Light below a finger at a point on the screen. */
+    fun setPressOnScreen(x: Float, y: Float, amount: Float) =
+        setPress((x - screenX) / screenScale, (y - screenY) / screenScale, amount)
+
     fun setPress(x: Float, y: Float, amount: Float) {
         pressX = x; pressY = y; pressAmount = amount; invalidateSelf()
     }
@@ -549,12 +571,12 @@ class AxLiquidGlassDrawable(
             bindTextures()
             shader.setFloatUniform("dispersion", style.dispersion)
             shader.setFloatUniform("edgeSharp", style.edgeSharp)
-            shader.setFloatUniform("saturation", style.saturation)
             shader.setFloatUniform("clearBody", 0f)
             shader.setFloatUniform("bevelGlow", style.bevelGlow)
-            shader.setFloatUniform("pressGlowAmt", 0.08f, 0.15f)
-            shader.setFloatUniform("press", pressX, pressY, pressAmount, 90f * d)
         }
+        shader.setFloatUniform("saturation", style.saturation)
+        shader.setFloatUniform("pressGlowAmt", 0.08f, 0.15f)
+        shader.setFloatUniform("press", pressX, pressY, pressAmount, 90f * d)
         shader.setFloatUniform("texScale", wallpaper.scale)
         shader.setFloatUniform("boxPos", screenX, screenY)
         shader.setFloatUniform("viewScale", screenScale)

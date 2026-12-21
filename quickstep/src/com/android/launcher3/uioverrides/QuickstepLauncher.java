@@ -495,6 +495,12 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
     }
 
     @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        com.android.launcher3.axion.glass.AxGlass.onTouch(ev);
+        return super.dispatchTouchEvent(ev);
+    }
+
+    @Override
     protected void onActivityFlagsChanged(int changeBits) {
         if ((changeBits & ACTIVITY_STATE_STARTED) != 0) {
             mDepthController.setActivityStarted(isStarted());

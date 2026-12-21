@@ -12,6 +12,7 @@ import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewTreeObserver
 import android.view.WindowManager
@@ -32,6 +33,8 @@ object AxGlass {
     private const val BEND_DELAY_MS = 80L
     private const val BEND_IN_MS = 180L
     private const val BEND_OUT_MS = 80L
+    private const val PRESS_IN_MS = 120L
+    private const val PRESS_OUT_MS = 260L
 
     @Volatile
     @JvmStatic
@@ -109,6 +112,81 @@ object AxGlass {
             }
             start()
         }
+    }
+
+    private var pressView: View? = null
+    private var pressGlass: AxLiquidGlassDrawable? = null
+    private var pressAmount = 0f
+    private var pressX = 0f
+    private var pressY = 0f
+    private var pressAnimator: ValueAnimator? = null
+
+    /**
+     * The glass below the finger lights up. Sees every touch of the launcher window and takes none.
+     * Only the touched glass is drawn again, and only while the finger moves or the light fades.
+     */
+    @JvmStatic
+    fun onTouch(ev: MotionEvent) {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                endPress()
+                if (isBroken) return
+                val x = ev.rawX
+                val y = ev.rawY
+                for (map in listOf(backgrounds, cards, folders)) {
+                    for (view in map.keys.toList()) {
+                        val glass = map[view] ?: continue
+                        if (!glass.contains(x, y) || !view.isShown ||
+                            !view.getGlobalVisibleRect(visibleRect)
+                        ) continue
+                        // An open folder lies above everything else.
+                        if (pressView is com.android.launcher3.folder.Folder) continue
+                        pressView = view
+                        pressGlass = glass
+                    }
+                }
+                if (pressGlass == null) return
+                pressX = x
+                pressY = y
+                animatePress(1f, PRESS_IN_MS)
+            }
+            MotionEvent.ACTION_MOVE -> if (pressGlass != null) {
+                pressX = ev.rawX
+                pressY = ev.rawY
+                applyPress()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                if (pressGlass != null) animatePress(0f, PRESS_OUT_MS)
+        }
+    }
+
+    private fun animatePress(target: Float, time: Long) {
+        pressAnimator?.cancel()
+        pressAnimator = ValueAnimator.ofFloat(pressAmount, target).apply {
+            duration = time
+            addUpdateListener {
+                pressAmount = it.animatedValue as Float
+                applyPress()
+                if (target == 0f && pressAmount == 0f) {
+                    pressView = null
+                    pressGlass = null
+                }
+            }
+            start()
+        }
+    }
+
+    private fun applyPress() {
+        pressGlass?.setPressOnScreen(pressX, pressY, pressAmount)
+        pressView?.invalidate()
+    }
+
+    private fun endPress() {
+        pressAnimator?.cancel()
+        pressAmount = 0f
+        applyPress()
+        pressView = null
+        pressGlass = null
     }
 
     private fun wallpaper(context: Context): AxGlassWallpaper? {

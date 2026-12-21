@@ -227,7 +227,11 @@ public final class AxSmartDrawerAdapter {
             setClipChildren(!clear);
             setPadding(outer, outer, outer, outer);
             setMinimumHeight(clear ? 0 : dp(this, mRowCard ? 132 : 196));
-            mPreviewContainer.setPadding(inner, inner, inner, inner);
+            // Narrow screens leave little room beside the icons, nothing may be cut there.
+            int innerSide = clear ? dp(this, 6) : 0;
+            mPreviewContainer.setPadding(innerSide, inner, innerSide, inner);
+            mPreviewContainer.setClipToPadding(!clear);
+            mPreviewContainer.setClipChildren(!clear);
             LayoutParams previewLp = (LayoutParams) mPreviewContainer.getLayoutParams();
             previewLp.topMargin = clear ? 0 : dp(this, 12);
             mPreviewContainer.setLayoutParams(previewLp);
@@ -244,6 +248,8 @@ public final class AxSmartDrawerAdapter {
             mTitleView.setTypeface(Typeface.DEFAULT, clear ? Typeface.NORMAL : Typeface.BOLD);
             mTitleView.setTextColor(clear ? android.graphics.Color.WHITE
                     : Themes.getAttrColor(getContext(), android.R.attr.textColorPrimary));
+            mTitleView.setSingleLine(clear);
+            mTitleView.setEllipsize(clear ? android.text.TextUtils.TruncateAt.END : null);
             // The name stands on the wallpaper itself.
             mTitleView.setShadowLayer(clear ? dp(this, 3) : 0, 0, 0, 0x80000000);
         }

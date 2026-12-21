@@ -960,6 +960,11 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
             textView.setHintTextColor(glass != null && !isSearching() ? Color.WHITE
                     : Themes.getAttrColor(getContext(), R.attr.allAppsSearchTextColor));
         }
+        for (AdapterHolder holder : mAH) {
+            if (holder != null && holder.mRecyclerView != null) {
+                holder.mRecyclerView.setFadesAtTop(glass != null);
+            }
+        }
         if (glass == null) {
             return false;
         }

@@ -494,10 +494,14 @@ public abstract class BaseAllAppsAdapter
                 }
                 if (AxSmartDrawerManager.isEnabled(icon.getContext())) {
                     // An open category stands straight on the wallpaper of the clear drawer.
-                    icon.setTextColor(mApps.isSmartDrawerExpanded()
+                    boolean onWallpaper = mApps.isSmartDrawerExpanded()
                             && com.android.launcher3.axion.glass.AxGlass.isClearDrawer(
-                                    icon.getContext()) ? android.graphics.Color.WHITE
+                                    icon.getContext());
+                    icon.setTextColor(onWallpaper ? android.graphics.Color.WHITE
                             : icon.getContext().getColor(R.color.materialColorOnSurface));
+                    icon.setShadowLayer(onWallpaper
+                            ? 3 * icon.getResources().getDisplayMetrics().density : 0,
+                            0, 0, 0x80000000);
                 }
                 if (mApps.isSmartDrawerExpanded() && icon.getVisibility() == View.VISIBLE) {
                     icon.setAlpha(0f);

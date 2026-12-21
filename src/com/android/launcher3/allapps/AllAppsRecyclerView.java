@@ -199,6 +199,10 @@ public class AllAppsRecyclerView extends FastScrollRecyclerView {
 
     @Override
     protected int getTopPaddingOffset() {
+        if (mFadesAtTop && getClipBounds(mFadeClip)) {
+            // The fade starts where the header cuts the list.
+            return mFadeClip.top - getPaddingTop();
+        }
         return -getPaddingTop();
     }
 
@@ -418,5 +422,24 @@ public class AllAppsRecyclerView extends FastScrollRecyclerView {
         mgr.logger().withContainerInfo(containerInfo).log((mCumulativeVerticalScroll > 0)
                 ? LAUNCHER_ALLAPPS_PERSONAL_SCROLLED_DOWN
                 : LAUNCHER_ALLAPPS_PERSONAL_SCROLLED_UP);
+    }
+
+    private final android.graphics.Rect mFadeClip = new android.graphics.Rect();
+    private boolean mFadesAtTop;
+
+    /**
+     * On the clear drawer there is no header behind the search bar that hides the list, so it fades
+     * out there instead of ending in a hard line.
+     */
+    void setFadesAtTop(boolean fades) {
+        if (mFadesAtTop == fades) return;
+        mFadesAtTop = fades;
+        setFadingEdgeLength(Math.round(28 * getResources().getDisplayMetrics().density));
+        setVerticalFadingEdgeEnabled(fades);
+    }
+
+    @Override
+    protected float getBottomFadingEdgeStrength() {
+        return mFadesAtTop ? 0f : super.getBottomFadingEdgeStrength();
     }
 }

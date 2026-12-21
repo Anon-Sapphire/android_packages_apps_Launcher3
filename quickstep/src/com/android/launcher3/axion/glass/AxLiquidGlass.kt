@@ -154,13 +154,24 @@ half4 main(float2 local) {
 }
 
 /**
- * Clear glass: tint, edge light, rim and shadow only. It samples nothing, the real wallpaper
- * shows through, so it can not drift from the wallpaper while that zooms or fades
- * (unlock, recents, app drawer, app close).
+ * Clear glass. The body is see-through, the real wallpaper shows. The curved edge bends the picture
+ * of the wallpaper like a drop of water. That picture only fits while the wallpaper stands still at
+ * the home screen zoom, so [bend] fades it out while the wallpaper zooms, and only tint, edge light,
+ * rim and shadow are left. The open folder lies on the frosted sheet, so its body draws the sharp
+ * picture as well. At most one texture read per pixel.
  */
 object AxClearGlassShader {
 
     const val SRC = """
+uniform shader crisp;        // wallpaper, sharp
+uniform float  texScale;     // screen px -> texture px
+uniform float2 boxPos;       // element top-left on screen px
+uniform float  viewScale;    // element px -> screen px
+uniform float  refraction;   // how far the edge pulls the picture inward px
+uniform float  bend;         // 0: see-through edge, 1: bent picture on the edge
+uniform float  body;         // 1: the body shows the picture too
+uniform float  edgeTint;     // part of the tint that is left at the edge
+
 uniform float2 boxSize;      // element size px
 uniform float  radius;       // corner radius px
 uniform float  squircle;     // 2.0 = circle corners, ~2.7 = smooth
@@ -199,7 +210,12 @@ half4 main(float2 local) {
     float2 nrm;
     float d = glassDist(local - boxSize * 0.5, nrm);
     float inside = -d;
+    float2 scr = boxPos + local * viewScale;
     if (inside > bevel && inside > rimWidth) {
+        if (body > 0.5) {
+            return half4(half3(mix(float3(crisp.eval(scr * texScale).rgb), tintColor.rgb,
+                    tintColor.a)), 1.0);
+        }
         return half4(half3(tintColor.rgb * tintColor.a), half(tintColor.a));
     }
     float cover = clamp(0.5 - d, 0.0, 1.0);
@@ -219,9 +235,20 @@ half4 main(float2 local) {
     float ring = 1.0 - clamp(inside / rimWidth, 0.0, 1.0);
     float glow = clamp(rimColor.a * ring * ring * (rimAmbient + lit)
             + edgeLight * slope * (0.35 + 0.65 * lit), 0.0, 1.0);
-    float a = tintColor.a;
-    float3 c = tintColor.rgb * a * (1.0 - glow) + rimColor.rgb * glow;
-    return half4(half3(c * cover), half((a + glow - a * glow) * cover + sh));
+
+    // What lies below the light: the tint alone, or the tinted picture where it is bent.
+    float t = tintColor.a * mix(1.0, edgeTint, smoothstep(0.0, 1.0, x));
+    float3 c = tintColor.rgb * t;
+    float a = t;
+    float show = max(body, bend * smoothstep(0.0, 0.25, x));
+    if (show > 0.0) {
+        float2 uv = (scr - nrm * (slope * refraction * viewScale)) * texScale;
+        c += float3(crisp.eval(uv).rgb) * ((1.0 - t) * show);
+        a = mix(t, 1.0, show);
+    }
+    c = c * (1.0 - glow) + rimColor.rgb * glow;
+    a = a + glow - a * glow;
+    return half4(half3(clamp(c, 0.0, 1.0) * cover), half(a * cover + sh));
 }
 """
 }
@@ -236,6 +263,10 @@ data class AxGlassStyle(
     val edgeSharp: Float = 0.5f,
     val saturation: Float = 1.6f,
     val clearBody: Boolean = false,
+    /** Clear glass that lies on the frosted sheet: the body draws the sharp picture itself. */
+    val pictureBody: Boolean = false,
+    /** Part of the tint that is left at the edge, so that the bend is seen. */
+    val edgeTint: Float = 0.55f,
     val bevelGlow: Float = 0.1f,
     val edgeLight: Float = 0.3f,
     val rimAmbient: Float = 0.12f,
@@ -249,19 +280,25 @@ data class AxGlassStyle(
     val shadowAlpha: Float = 0.22f,
 ) {
     companion object {
-        /** Clear glass: see-through, dark tint, lit edge, thin even rim. */
+        /** Clear glass: see-through, dark tint, edge that bends the wallpaper, thin even rim. */
         private val CLEAR = AxGlassStyle(
             clearBody = true, bevelDp = 24f, refractionDp = 46f, dispersion = 0.14f,
             edgeSharp = 1f, saturation = 1.15f, tint = 0x40000000,
             rim = 0x99FFFFFF.toInt(), rimWidthDp = 1.6f, rimAmbient = 0.45f, rimBack = 0.8f,
-            bevelGlow = 0.06f, shadowAlpha = 0.12f,
+            bevelGlow = 0.06f, shadowAlpha = 0.12f, edgeLight = 0.12f,
         )
-        val FOLDER = CLEAR.copy(bevelDp = 15f, refractionDp = 26f)
+        val FOLDER = CLEAR.copy(bevelDp = 28f, refractionDp = 56f, tint = 0x2E000000)
         val SEARCH = AxGlassStyle(radiusDp = 999f, bevelDp = 10f, refractionDp = 7f)
         // Capsule: the shader limits the radius to half the height.
-        val DOCK = CLEAR.copy(radiusDp = 999f, squircle = 2f)
+        val DOCK = CLEAR.copy(
+            radiusDp = 999f, squircle = 2f, bevelDp = 32f, refractionDp = 64f, tint = 0x2E000000,
+        )
         // Open folder: the same clear glass, over the frosted sheet that hides the home screen.
-        val PANEL = CLEAR.copy(radiusDp = 32f, bevelDp = 18f)
+        // The middle is darker, there are the names of the apps.
+        val PANEL = CLEAR.copy(
+            radiusDp = 32f, bevelDp = 40f, refractionDp = 80f, tint = 0x73000000,
+            edgeTint = 0.3f, pictureBody = true,
+        )
     }
 }
 
@@ -273,9 +310,12 @@ class AxGlassWallpaper(private val context: Context) {
     @Volatile var crisp: Bitmap? = null; private set
     @Volatile var frosted: Bitmap? = null; private set
     @Volatile var scale = 0.5f; private set
+    /** A live wallpaper moves on its own, so the edges can not show a picture of it. */
+    @Volatile var isLive = false; private set
 
     fun refresh(screenW: Int, screenH: Int, downscale: Float = 0.5f) {
         val wm = WallpaperManager.getInstance(context)
+        isLive = runCatching { wm.wallpaperInfo != null }.getOrDefault(false)
         val src: Drawable = runCatching { wm.drawable }.getOrNull() ?: return
         scale = downscale
         val w = max(1, (screenW * downscale).roundToInt())
@@ -410,7 +450,7 @@ class AxLiquidGlassDrawable(
     private val density: Float,
 ) : Drawable() {
 
-    /** Clear glass needs no wallpaper texture and does not depend on the screen position. */
+    /** Clear glass is drawn without the wallpaper texture too, then its edge does not bend. */
     private val clear = style.clearBody
     private val shader =
         RuntimeShader(if (clear) AxClearGlassShader.SRC else AxLiquidGlassShader.SRC)
@@ -423,17 +463,28 @@ class AxLiquidGlassDrawable(
     private var pressAmount = 0f
     private var lastCrisp: Bitmap? = null
 
+    /** 0..1: how much of the bent wallpaper the edge shows. */
+    var bend = 0f
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidateSelf()
+            }
+        }
+
     /** Corner radius in px; negative uses the style radius. */
     var radiusPx = -1f
 
     /** Extra room drawn outside the bounds for the shadow. */
     val shadowOutset: Float get() = (style.shadowDp + style.shadowDropDp) * density
 
-    fun setScreenPosition(x: Float, y: Float, scale: Float = 1f) {
-        if (clear) return
+    /** Returns whether it moved. */
+    fun setScreenPosition(x: Float, y: Float, scale: Float = 1f): Boolean {
         if (x != screenX || y != screenY || scale != screenScale) {
             screenX = x; screenY = y; screenScale = scale; invalidateSelf()
+            return true
         }
+        return false
     }
 
     fun setPress(x: Float, y: Float, amount: Float) {
@@ -461,15 +512,24 @@ class AxLiquidGlassDrawable(
     private fun drawGlass(canvas: Canvas) {
         val b = bounds
         val d = density
+        // Small glass keeps a flat middle: the curved edge takes at most 80 % of half its height.
+        val fit = if (!clear) 1f else
+            (minOf(b.width(), b.height()) * 0.4f / (style.bevelDp * d)).coerceAtMost(1f)
         shader.setFloatUniform("boxSize", b.width().toFloat(), b.height().toFloat())
         if (clear) {
+            val picture = wallpaper.crisp
+            if (lastCrisp == null || (picture != null && picture !== lastCrisp)) {
+                // A shader input can not be left empty.
+                val source = picture ?: Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+                shader.setInputShader("crisp", linear(source))
+                lastCrisp = source
+            }
             shader.setFloatUniform("edgeLight", style.edgeLight)
+            shader.setFloatUniform("edgeTint", style.edgeTint)
+            shader.setFloatUniform("bend", if (picture == null || wallpaper.isLive) 0f else bend)
+            shader.setFloatUniform("body", if (picture != null && style.pictureBody) 1f else 0f)
         } else {
             bindTextures()
-            shader.setFloatUniform("texScale", wallpaper.scale)
-            shader.setFloatUniform("boxPos", screenX, screenY)
-            shader.setFloatUniform("viewScale", screenScale)
-            shader.setFloatUniform("refraction", style.refractionDp * d)
             shader.setFloatUniform("dispersion", style.dispersion)
             shader.setFloatUniform("edgeSharp", style.edgeSharp)
             shader.setFloatUniform("saturation", style.saturation)
@@ -478,9 +538,13 @@ class AxLiquidGlassDrawable(
             shader.setFloatUniform("pressGlowAmt", 0.08f, 0.15f)
             shader.setFloatUniform("press", pressX, pressY, pressAmount, 90f * d)
         }
+        shader.setFloatUniform("texScale", wallpaper.scale)
+        shader.setFloatUniform("boxPos", screenX, screenY)
+        shader.setFloatUniform("viewScale", screenScale)
+        shader.setFloatUniform("refraction", style.refractionDp * d * fit)
         shader.setFloatUniform("radius", if (radiusPx >= 0f) radiusPx else style.radiusDp * d)
         shader.setFloatUniform("squircle", style.squircle)
-        shader.setFloatUniform("bevel", style.bevelDp * d)
+        shader.setFloatUniform("bevel", style.bevelDp * d * fit)
         shader.setFloatUniform("tintColor", argb(style.tint))
         shader.setFloatUniform("rimColor", argb(style.rim))
         shader.setFloatUniform("rimWidth", style.rimWidthDp * d)

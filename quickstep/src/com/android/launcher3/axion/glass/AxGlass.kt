@@ -4,6 +4,7 @@
  */
 package com.android.launcher3.axion.glass
 
+import android.animation.ValueAnimator
 import android.app.WallpaperManager
 import android.content.Context
 import android.graphics.Canvas
@@ -27,6 +28,9 @@ import kotlin.math.roundToInt
  */
 object AxGlass {
     private const val TAG = "AxGlass"
+    private const val BEND_DELAY_MS = 80L
+    private const val BEND_IN_MS = 180L
+    private const val BEND_OUT_MS = 80L
 
     @Volatile
     @JvmStatic
@@ -40,6 +44,15 @@ object AxGlass {
     private val folders = WeakHashMap<View, AxLiquidGlassDrawable>()
     private val loc = IntArray(2)
 
+    /** 0..1: how much of the bent wallpaper the edges on the home screen show. */
+    private var bend = 0f
+    private var bendTarget = 0f
+    private var bendAnimator: ValueAnimator? = null
+    private var wallpaperZoom = 0f
+    private var focused = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val updateBend = Runnable { animateBend(if (isWallpaperStill()) 1f else 0f) }
+
     /** Glass is on in settings and the shader works on this device. */
     @JvmStatic
     fun isEnabled(context: Context?): Boolean =
@@ -52,6 +65,46 @@ object AxGlass {
         isBroken = true
         Log.e(TAG, "Liquid glass disabled", t)
         Executors.MAIN_EXECUTOR.execute { onTexturesChanged() }
+    }
+
+    /** The launcher moves the wallpaper, [zoom] is 0 on the home screen. */
+    @JvmStatic
+    fun setWallpaperZoom(zoom: Float) {
+        if (zoom == wallpaperZoom) return
+        wallpaperZoom = zoom
+        onWallpaperMoved()
+    }
+
+    /** Without the focus another window (shade, lock screen, app) may move the wallpaper. */
+    @JvmStatic
+    fun setWindowFocused(hasFocus: Boolean) {
+        if (hasFocus == focused) return
+        focused = hasFocus
+        onWallpaperMoved()
+    }
+
+    private fun isWallpaperStill() = focused && wallpaperZoom < 0.001f
+
+    private fun onWallpaperMoved() {
+        mainHandler.removeCallbacks(updateBend)
+        // The window manager is a few frames behind, so wait a little before it comes back.
+        if (isWallpaperStill()) mainHandler.postDelayed(updateBend, BEND_DELAY_MS)
+        else updateBend.run()
+    }
+
+    private fun animateBend(target: Float) {
+        if (target == bendTarget) return
+        bendTarget = target
+        bendAnimator?.cancel()
+        bendAnimator = ValueAnimator.ofFloat(bend, target).apply {
+            duration = if (target > 0f) BEND_IN_MS else BEND_OUT_MS
+            addUpdateListener {
+                bend = it.animatedValue as Float
+                for (d in backgrounds.values.toList()) d?.bend = bend
+                for (v in folders.keys.toList()) v?.invalidate()
+            }
+            start()
+        }
     }
 
     private fun wallpaper(context: Context): AxGlassWallpaper? {
@@ -113,6 +166,7 @@ object AxGlass {
         if (!isEnabled(view.context)) return null
         backgrounds[view]?.let { return it }
         val d = newDrawable(view.context, style) ?: return null
+        d.bend = bend
         backgrounds[view] = d
         view.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
@@ -144,6 +198,7 @@ object AxGlass {
         if (wallpaper(view.context)?.frosted == null) return false
         val d = folders[view] ?: newDrawable(view.context, AxGlassStyle.PANEL)?.also {
             folders[view] = it
+            follow(view, it) { true }
         } ?: return false
         if (isBroken) return false
         d.bounds = bounds
@@ -216,14 +271,47 @@ object AxGlass {
      * Puts [d] at view-local ([x], [y]) on screen, including the view's own and its parents'
      * scale (unlock / app-close zoom), so the glass keeps showing the wallpaper right behind it.
      */
-    private fun place(d: AxLiquidGlassDrawable, view: View, x: Float, y: Float) {
+    private fun place(d: AxLiquidGlassDrawable, view: View, x: Float, y: Float): Boolean {
         placeMatrix.reset()
         view.transformMatrixToGlobal(placeMatrix)
         placePts[0] = x; placePts[1] = y; placePts[2] = x + 100f; placePts[3] = y
         placeMatrix.mapPoints(placePts)
         val scale = kotlin.math.hypot(placePts[2] - placePts[0], placePts[3] - placePts[1]) / 100f
-        d.setScreenPosition(placePts[0], placePts[1], if (scale > 0f) scale else 1f)
+        return d.setScreenPosition(placePts[0], placePts[1], if (scale > 0f) scale else 1f)
     }
+
+    /**
+     * A folder is not drawn again when its page or an animation moves it, but its glass then lies on
+     * another part of the wallpaper. Only while it [shows] the wallpaper and is on the screen, and
+     * nothing is drawn while it stands still.
+     */
+    private fun follow(icon: View, d: AxLiquidGlassDrawable, shows: () -> Boolean) {
+        val listener = ViewTreeObserver.OnPreDrawListener {
+            if (shows() && icon.getGlobalVisibleRect(visibleRect) &&
+                place(d, icon, d.bounds.left.toFloat(), d.bounds.top.toFloat())
+            ) {
+                icon.invalidate()
+            }
+            true
+        }
+        val attach = object : View.OnAttachStateChangeListener {
+            private var observer: ViewTreeObserver? = null
+
+            override fun onViewAttachedToWindow(v: View) {
+                onViewDetachedFromWindow(v)
+                observer = v.viewTreeObserver.also { it.addOnPreDrawListener(listener) }
+            }
+
+            override fun onViewDetachedFromWindow(v: View) {
+                observer?.let { if (it.isAlive) it.removeOnPreDrawListener(listener) }
+                observer = null
+            }
+        }
+        icon.addOnAttachStateChangeListener(attach)
+        if (icon.isAttachedToWindow) attach.onViewAttachedToWindow(icon)
+    }
+
+    private val visibleRect = android.graphics.Rect()
 
     /** Forgets the glass background of [view] (glass switched off). */
     @JvmStatic
@@ -240,8 +328,10 @@ object AxGlass {
         if (!isEnabled(icon.context)) return false
         val d = folders[icon] ?: newDrawable(icon.context, AxGlassStyle.FOLDER)?.also {
             folders[icon] = it
+            follow(icon, it) { bend > 0f }
         } ?: return false
         if (isBroken) return false
+        d.bend = bend
         d.setBounds(
             bounds.left.roundToInt(), bounds.top.roundToInt(),
             bounds.right.roundToInt(), bounds.bottom.roundToInt(),

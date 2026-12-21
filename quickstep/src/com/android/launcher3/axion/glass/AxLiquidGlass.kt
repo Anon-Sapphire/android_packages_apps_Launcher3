@@ -299,6 +299,8 @@ data class AxGlassStyle(
             radiusDp = 32f, bevelDp = 40f, refractionDp = 80f, tint = 0x73000000,
             edgeTint = 0.3f, pictureBody = true,
         )
+        // Category cards of the app drawer, over the blurred screen.
+        val CARD = PANEL.copy(radiusDp = 28f, tint = 0x66000000)
     }
 }
 

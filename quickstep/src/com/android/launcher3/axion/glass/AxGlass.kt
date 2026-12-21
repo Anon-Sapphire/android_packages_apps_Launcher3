@@ -42,6 +42,7 @@ object AxGlass {
     private val refreshing = AtomicBoolean(false)
     private val backgrounds = WeakHashMap<View, AxLiquidGlassDrawable>()
     private val folders = WeakHashMap<View, AxLiquidGlassDrawable>()
+    private val cards = WeakHashMap<View, AxLiquidGlassDrawable?>()
     private val loc = IntArray(2)
 
     /** 0..1: how much of the bent wallpaper the edges on the home screen show. */
@@ -140,9 +141,38 @@ object AxGlass {
         }
     }
 
-    private fun onTexturesChanged() {
+    /** A view that changes its background between glass and its own look. */
+    interface Card {
+        fun onGlassChanged()
+    }
+
+    /** After the switch, the wallpaper or the state of the shader changed. */
+    @JvmStatic
+    fun onTexturesChanged() {
         AxDockBackground.refreshAll()
         for (v in folders.keys.toList()) v?.invalidate()
+        for (v in cards.keys.toList()) {
+            (v as? Card)?.onGlassChanged()
+            v?.invalidate()
+        }
+    }
+
+    /**
+     * Glass for a category card of the app drawer. Null while glass is off or there is no still
+     * wallpaper, then the card keeps its plain look. [Card.onGlassChanged] tells when to ask again.
+     */
+    @JvmStatic
+    fun cardBackground(view: View): AxLiquidGlassDrawable? {
+        val old = cards[view]
+        if (!cards.containsKey(view)) cards[view] = null
+        if (!isEnabled(view.context)) return null
+        val wp = wallpaper(view.context) ?: return null
+        if (wp.isLive) return null
+        if (old != null) return old
+        val d = newDrawable(view.context, AxGlassStyle.CARD) ?: return null
+        cards[view] = d
+        follow(view, d) { view.background === d }
+        return d
     }
 
     private fun newDrawable(context: Context, style: AxGlassStyle): AxLiquidGlassDrawable? {

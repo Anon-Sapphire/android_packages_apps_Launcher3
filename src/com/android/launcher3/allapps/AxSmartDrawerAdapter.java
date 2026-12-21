@@ -151,11 +151,13 @@ public final class AxSmartDrawerAdapter {
         }
     }
 
-    private static final class CardView extends LinearLayout {
+    private static final class CardView extends LinearLayout
+            implements com.android.launcher3.axion.glass.AxGlass.Card {
 
         private final TextView mTitleView;
         private final LinearLayout mPreviewContainer;
         private final boolean mRowCard;
+        private final GradientDrawable mPlainBackground;
 
         CardView(ActivityContext activityContext, ViewGroup parent, boolean rowCard) {
             super(activityContext.asContext());
@@ -164,9 +166,8 @@ public final class AxSmartDrawerAdapter {
             int margin = dp(parent, 6);
             int padding = dp(parent, CARD_PADDING_DP);
             setPadding(padding, padding, padding, padding);
-            setBackground(createBackground(Themes.getAttrColor(getContext(),
-                    R.attr.allappsHeaderProtectionColor), dp(parent, CARD_RADIUS_DP)));
-            setClipToOutline(true);
+            mPlainBackground = createBackground(Themes.getAttrColor(getContext(),
+                    R.attr.allappsHeaderProtectionColor), dp(parent, CARD_RADIUS_DP));
             setMinimumHeight(dp(parent, rowCard ? 132 : 196));
             RecyclerView.LayoutParams layoutParams = new RecyclerView.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -174,7 +175,7 @@ public final class AxSmartDrawerAdapter {
             setLayoutParams(layoutParams);
 
             mTitleView = new TextView(getContext());
-            mTitleView.setTextColor(Themes.getAttrColor(getContext(), android.R.attr.textColorPrimary));
+            onGlassChanged();
             mTitleView.setTextSize(14);
             mTitleView.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             addView(mTitleView, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -190,10 +191,25 @@ public final class AxSmartDrawerAdapter {
             addView(mPreviewContainer, previewLp);
         }
 
+        /** Clear glass over the wallpaper, or the plain card while glass is off. */
+        @Override
+        public void onGlassChanged() {
+            android.graphics.drawable.Drawable glass =
+                    com.android.launcher3.axion.glass.AxGlass.cardBackground(this);
+            android.graphics.drawable.Drawable background =
+                    glass != null ? glass : mPlainBackground;
+            if (getBackground() != background) setBackground(background);
+            // The outline of the glass is a plain rectangle, it cuts its own corners.
+            setClipToOutline(glass == null);
+            mTitleView.setTextColor(glass != null ? android.graphics.Color.WHITE
+                    : Themes.getAttrColor(getContext(), android.R.attr.textColorPrimary));
+        }
+
         void bind(ActivityContext activityContext, AlphabeticalAppsList apps,
                 AxSmartDrawerCategory category, @Nullable View.OnFocusChangeListener focusListener) {
             mTitleView.setText(category.getTitle());
             mPreviewContainer.removeAllViews();
+            onGlassChanged();
             if (mRowCard) {
                 bindRow(activityContext, category.getApps(), focusListener);
                 setOnClickListener(null);

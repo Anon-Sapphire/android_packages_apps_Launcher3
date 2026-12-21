@@ -103,6 +103,7 @@ public final class CosSettings {
     public static void setLiquidGlass(Context context, boolean on) {
         prefs(context).edit().putBoolean(KEY_GLASS, on).commit();
         if (on) com.android.launcher3.axion.glass.AxGlass.refresh(context);
+        else com.android.launcher3.axion.glass.AxGlass.onTexturesChanged();
         com.android.launcher3.AxDockBackground.refreshAll();
     }
 

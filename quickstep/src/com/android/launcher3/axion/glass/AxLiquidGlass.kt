@@ -155,9 +155,8 @@ half4 main(float2 local) {
 
 /**
  * Clear glass. The body is see-through, the real wallpaper shows. The curved edge bends the picture
- * of the wallpaper like a drop of water. That picture only fits while the wallpaper stands still at
- * the home screen zoom, so [bend] fades it out while the wallpaper zooms, and only tint, edge light,
- * rim and shadow are left. The open folder lies on the frosted sheet, so its body draws the sharp
+ * of the wallpaper like a drop of water. [bend] fades it in when that picture is ready. Before that,
+ * and with a live wallpaper, there are only tint, edge light, rim and shadow. The open folder lies on the frosted sheet, so its body draws the sharp
  * picture as well. One texture read per pixel, three where the colours are split.
  */
 object AxClearGlassShader {

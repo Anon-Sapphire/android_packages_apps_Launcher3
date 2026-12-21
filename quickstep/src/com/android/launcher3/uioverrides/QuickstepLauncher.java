@@ -489,12 +489,6 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
     }
 
     @Override
-    public void onWindowFocusChanged(boolean hasFocus) {
-        super.onWindowFocusChanged(hasFocus);
-        com.android.launcher3.axion.glass.AxGlass.setWindowFocused(hasFocus);
-    }
-
-    @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
         com.android.launcher3.axion.glass.AxGlass.onTouch(ev);
         return super.dispatchTouchEvent(ev);

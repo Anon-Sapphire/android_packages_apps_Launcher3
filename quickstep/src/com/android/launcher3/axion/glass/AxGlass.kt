@@ -30,9 +30,7 @@ import kotlin.math.roundToInt
  */
 object AxGlass {
     private const val TAG = "AxGlass"
-    private const val BEND_DELAY_MS = 80L
     private const val BEND_IN_MS = 180L
-    private const val BEND_OUT_MS = 80L
     private const val PRESS_IN_MS = 120L
     private const val PRESS_OUT_MS = 260L
 
@@ -54,10 +52,6 @@ object AxGlass {
     private var bend = 0f
     private var bendTarget = 0f
     private var bendAnimator: ValueAnimator? = null
-    private var wallpaperZoom = 0f
-    private var focused = false
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private val updateBend = Runnable { animateBend(if (isWallpaperStill()) 1f else 0f) }
 
     /** Glass is on in settings and the shader works on this device. */
     @JvmStatic
@@ -73,29 +67,14 @@ object AxGlass {
         Executors.MAIN_EXECUTOR.execute { onTexturesChanged() }
     }
 
-    /** The launcher moves the wallpaper, [zoom] is 0 on the home screen. */
-    @JvmStatic
-    fun setWallpaperZoom(zoom: Float) {
-        if (zoom == wallpaperZoom) return
-        wallpaperZoom = zoom
-        onWallpaperMoved()
-    }
-
-    /** Without the focus another window (shade, lock screen, app) may move the wallpaper. */
-    @JvmStatic
-    fun setWindowFocused(hasFocus: Boolean) {
-        if (hasFocus == focused) return
-        focused = hasFocus
-        onWallpaperMoved()
-    }
-
-    private fun isWallpaperStill() = focused && wallpaperZoom < 0.001f
-
-    private fun onWallpaperMoved() {
-        mainHandler.removeCallbacks(updateBend)
-        // The window manager is a few frames behind, so wait a little before it comes back.
-        if (isWallpaperStill()) mainHandler.postDelayed(updateBend, BEND_DELAY_MS)
-        else updateBend.run()
+    /**
+     * The edges bend the wallpaper from the moment its picture is there, and keep doing so while apps,
+     * the lock screen or the drawer come and go. Taking the bend away meanwhile showed as a jump each
+     * time the home screen came back.
+     */
+    private fun updateBend() {
+        val wp = wallpaper
+        animateBend(if (wp?.crisp != null && !wp.isLive) 1f else 0f)
     }
 
     private fun animateBend(target: Float) {
@@ -103,7 +82,7 @@ object AxGlass {
         bendTarget = target
         bendAnimator?.cancel()
         bendAnimator = ValueAnimator.ofFloat(bend, target).apply {
-            duration = if (target > 0f) BEND_IN_MS else BEND_OUT_MS
+            duration = BEND_IN_MS
             addUpdateListener {
                 bend = it.animatedValue as Float
                 for (d in backgrounds.values.toList()) d?.bend = bend
@@ -230,6 +209,7 @@ object AxGlass {
     /** After the switch, the wallpaper or the state of the shader changed. */
     @JvmStatic
     fun onTexturesChanged() {
+        updateBend()
         AxDockBackground.refreshAll()
         for (v in folders.keys.toList()) v?.invalidate()
         for (v in cards.keys.toList()) {

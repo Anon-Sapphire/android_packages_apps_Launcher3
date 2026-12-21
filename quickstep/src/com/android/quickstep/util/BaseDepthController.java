@@ -335,7 +335,6 @@ public class BaseDepthController implements LauncherPrefChangeListener {
     }
 
     private void applyWallpaperZoom() {
-        com.android.launcher3.axion.glass.AxGlass.setWallpaperZoom(getWallpaperZoom());
         SystemUiProxy.INSTANCE.get(mLauncher)
                 .setLauncherWallpaperZoom(ISystemUiProxy.WP_ZOOM_BASE_DEPTH, getWallpaperZoom());
     }

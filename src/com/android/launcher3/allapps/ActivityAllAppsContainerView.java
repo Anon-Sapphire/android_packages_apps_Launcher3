@@ -957,8 +957,12 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
                         com.android.launcher3.axion.glass.AxGlassStyle.Companion
                                 .getDRAWER_SEARCH());
         if (bar instanceof android.widget.TextView textView) {
-            textView.setHintTextColor(glass != null && !isSearching() ? Color.WHITE
-                    : Themes.getAttrColor(getContext(), R.attr.allAppsSearchTextColor));
+            int color = glass != null && !isSearching() ? Color.WHITE
+                    : Themes.getAttrColor(getContext(), R.attr.allAppsSearchTextColor);
+            textView.setHintTextColor(color);
+            if (bar instanceof com.android.launcher3.allapps.search.AppsSearchContainerLayout b) {
+                b.setClearLook(glass != null, color);
+            }
         }
         for (AdapterHolder holder : mAH) {
             if (holder != null && holder.mRecyclerView != null) {

@@ -72,6 +72,9 @@ public class AppsSearchContainerLayout extends ExtendedEditText
         this(context, attrs, 0);
     }
 
+    private boolean mClearLook;
+    private int mIconColor;
+
     public AppsSearchContainerLayout(Context context, AttributeSet attrs, int defStyleAttr) {
         super(context, attrs, defStyleAttr);
 
@@ -113,7 +116,48 @@ public class AppsSearchContainerLayout extends ExtendedEditText
 
         int myWidth = Math.min(myRequestedWidth,
                 rowWidth - iconPadding + getPaddingLeft() + getPaddingRight());
+        if (mClearLook) {
+            // As wide as the row of cards below it.
+            myWidth = Math.max(0, rowWidth
+                    - 2 * Math.round(8 * getResources().getDisplayMetrics().density));
+        }
         super.onMeasure(makeMeasureSpec(myWidth, EXACTLY), heightMeasureSpec);
+    }
+
+    /** The look of the bar on the clear drawer: as wide as the cards, icon and hint centred. */
+    public void setClearLook(boolean clear, int iconColor) {
+        if (mIconColor != iconColor || mClearLook != clear) {
+            mIconColor = iconColor;
+            setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(iconColor));
+        }
+        if (mClearLook != clear) {
+            mClearLook = clear;
+            requestLayout();
+            invalidate();
+        }
+    }
+
+    @Override
+    protected void onFocusChanged(boolean focused, int direction, Rect previouslyFocusedRect) {
+        super.onFocusChanged(focused, direction, previouslyFocusedRect);
+        invalidate();
+    }
+
+    @Override
+    protected void onDraw(android.graphics.Canvas canvas) {
+        CharSequence hint = getHint();
+        android.graphics.drawable.Drawable icon = getCompoundDrawablesRelative()[0];
+        if (!mClearLook || isFocused() || length() > 0 || hint == null || icon == null) {
+            super.onDraw(canvas);
+            return;
+        }
+        float content = icon.getBounds().width() + getCompoundDrawablePadding()
+                + getPaint().measureText(hint, 0, hint.length());
+        float shift = Math.max(0, (getWidth() - content) / 2 - getPaddingStart());
+        int save = canvas.save();
+        canvas.translate(getLayoutDirection() == LAYOUT_DIRECTION_RTL ? -shift : shift, 0);
+        super.onDraw(canvas);
+        canvas.restoreToCount(save);
     }
 
     @Override

@@ -60,6 +60,7 @@ import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.Point;
 import android.graphics.PointF;
+import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
@@ -86,6 +87,7 @@ import androidx.annotation.VisibleForTesting;
 import androidx.core.view.ViewCompat;
 
 import com.android.app.animation.Interpolators;
+import com.android.launcher3.views.HomeClockView;
 import com.android.launcher3.accessibility.AccessibleDragListenerAdapter;
 import com.android.launcher3.accessibility.WorkspaceAccessibilityHelper;
 import com.android.launcher3.anim.PendingAnimation;
@@ -177,6 +179,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
      * The value that {@link #mTransitionProgress} must be greater than for
      * {@link #transitionStateShouldAllowDrop()} to return true.
      */
+    private HomeClockView mHomeClock;
     private static final float ALLOW_DROP_TRANSITION_PROGRESS = 0.25f;
 
     /**
@@ -1382,6 +1385,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
 
         updatePageAlphaValues();
         updatePageScrollValues();
+        updateHomeClock();
         enableHwLayersOnVisiblePages();
     }
 
@@ -1455,6 +1459,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
                     .log(event);
         }
         mLauncher.updatePaginationArrowAlphas();
+        updateHomeClock();
     }
 
     protected void setWallpaperDimension() {
@@ -1555,6 +1560,44 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
         }
         super.onLayout(changed, left, top, right, bottom);
         updatePageAlphaValues();
+        updateHomeClock();
+    }
+
+    @Override
+    protected void dispatchDraw(Canvas canvas) {
+        // Lunaris home clock: follow the page transforms of this frame.
+        updateHomeClock();
+        super.dispatchDraw(canvas);
+    }
+
+    private void updateHomeClock() {
+        if (mHomeClock == null && mLauncher != null) {
+            mHomeClock = mLauncher.findViewById(R.id.home_clock);
+        }
+        if (mHomeClock != null) {
+            mHomeClock.onWorkspacePageChanged();
+        }
+    }
+
+    public boolean isMainPageScrollInitialized() {
+        return isPageScrollsInitialized();
+    }
+
+    public float getMainPageScrollProgress() {
+        if (!isPageScrollsInitialized() || getChildCount() <= DEFAULT_PAGE) {
+            return getCurrentPage() == DEFAULT_PAGE ? 0f : 1f;
+        }
+        View mainPage = getPageAt(DEFAULT_PAGE);
+        if (mainPage == null) {
+            return getCurrentPage() == DEFAULT_PAGE ? 0f : 1f;
+        }
+        int screenCenter = getScrollX() + getMeasuredWidth() / 2;
+        return getScrollProgress(screenCenter, mainPage, DEFAULT_PAGE);
+    }
+
+    /** Axion has no roll page transition (Lunaris page transitions are not ported). */
+    public boolean isRollPageTransitionActive() {
+        return false;
     }
 
     @Override

@@ -114,7 +114,14 @@ public class StatusBarTouchController implements TouchController {
                     launcher.onNotificationShadeExpandChanged(true);
                 }
                 ev.setAction(ACTION_DOWN);
-                dispatchTouchEvent(ev);
+                // AXION: send the DOWN at the x of the real touch-down (stock: x where the finger is now)
+                final MotionEvent axDown = AxPullDown.downAtTouchDownX(ev, mDownEvents);
+                if (axDown != null) {
+                    dispatchTouchEvent(axDown);
+                    axDown.recycle();
+                } else {
+                    dispatchTouchEvent(ev);
+                }
                 setWindowSlippery(true);
                 return true;
             }

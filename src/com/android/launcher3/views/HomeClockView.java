@@ -516,7 +516,7 @@ public final class HomeClockView extends SurfaceView
     }
 
     private void updateDrawerOnSheet() {
-        mDrawerOnSheet = mLauncher.getDeviceProfile().shouldShowAllAppsOnSheet(mLauncher);
+        mDrawerOnSheet = mLauncher.getDeviceProfile().shouldShowAllAppsOnSheet();
     }
 
     private float stateAlpha(LauncherState state) {

@@ -1604,14 +1604,6 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
         if (!mScroller.isFinished() || mNextPage != INVALID_PAGE) {
             computeScroll();
         }
-        if (mPageTransition != null && (mPageTransition.isActive() || isPageInTransition())) {
-            boolean wasActive = mPageTransition.isActive();
-            updatePageTransition();
-            if (wasActive != mPageTransition.isActive()) {
-                updatePageAlphaValues();
-                enableHwLayersOnVisiblePages();
-            }
-        }
     }
 
     @Override

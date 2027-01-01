@@ -28,6 +28,7 @@ import android.widget.FrameLayout
 import androidx.annotation.VisibleForTesting
 import androidx.core.net.toUri
 import com.android.launcher3.Hotseat
+import com.android.launcher3.Launcher
 import com.android.launcher3.LauncherPrefChangeListener
 import com.android.launcher3.LauncherPrefs
 import com.android.launcher3.LauncherPrefsExt
@@ -59,7 +60,8 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
     private var suppressClickAfterLongPress = false
     private val hotseatSearchListener = LauncherPrefChangeListener { key ->
         if (key == LauncherPrefsExt.HOTSEAT_SEARCH_BAR.sharedPrefKey ||
-            key == LauncherPrefsExt.HOTSEAT_SEARCH_PROVIDER.sharedPrefKey) {
+            key == LauncherPrefsExt.HOTSEAT_SEARCH_PROVIDER.sharedPrefKey ||
+            key == LauncherPrefsExt.HOTSEAT_HOME_ROW.sharedPrefKey) {
             syncSearchVisibility()
         }
     }
@@ -70,6 +72,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
             hotseatSearchListener,
             LauncherPrefsExt.HOTSEAT_SEARCH_BAR,
             LauncherPrefsExt.HOTSEAT_SEARCH_PROVIDER,
+            LauncherPrefsExt.HOTSEAT_HOME_ROW,
         )
         syncSearchVisibility()
     }
@@ -88,6 +91,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
             hotseatSearchListener,
             LauncherPrefsExt.HOTSEAT_SEARCH_BAR,
             LauncherPrefsExt.HOTSEAT_SEARCH_PROVIDER,
+            LauncherPrefsExt.HOTSEAT_HOME_ROW,
         )
         detachedFromWindow()
     }
@@ -98,7 +102,9 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
     }
 
     private fun syncSearchVisibility() {
-        if (OseWidgetManager.isSearchBarEnabled(launcherPrefs)) {
+        if (AxHomeRow.isEnabled(context)) {
+            showHomeRow()
+        } else if (OseWidgetManager.isSearchBarEnabled(launcherPrefs)) {
             visibility = View.VISIBLE
             if (isAttachedToWindow) {
                 attachedToWindow()
@@ -112,7 +118,29 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
         (parent as? Hotseat)?.refreshQsbLayout()
     }
 
+    /** Our own row takes the place of the search widget. */
+    private fun showHomeRow() {
+        detachedFromWindow()
+        visibility = View.VISIBLE
+        if (getChildAt(0) is AxHomeRow) return
+        removeAllViews()
+        tag = getTagInfo(null, INVALID_APPWIDGET_ID)
+        val row = AxHomeRow(context)
+        row.setActions({ openHomeSearch(it) }, { onLongClick(it) })
+        addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    /** The chosen search app, or the search of the app drawer when none is chosen. */
+    private fun openHomeSearch(view: View) {
+        if (OseWidgetManager.isSearchBarEnabled(launcherPrefs)) {
+            openSearch(view)
+        } else {
+            (activityContext as? Launcher)?.toggleAllApps(true)
+        }
+    }
+
     private fun bindWidgetView(provider: AppWidgetProviderInfo?) {
+        if (AxHomeRow.isEnabled(context)) return
         removeAllViews()
         tag = getTagInfo(provider, oseWidgetManager.getActiveWidgetId())
         if (!OseWidgetManager.isSearchBarEnabled(launcherPrefs)) {

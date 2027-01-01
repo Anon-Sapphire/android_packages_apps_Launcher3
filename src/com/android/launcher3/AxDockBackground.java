@@ -10,7 +10,9 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.view.View;
+import android.view.ViewGroup;
 
+import com.android.launcher3.qsb.AxHomeRow;
 import com.android.quickstep.cos.CosSettings;
 
 import java.lang.ref.WeakReference;
@@ -67,6 +69,9 @@ public final class AxDockBackground {
     }
 
     private static void update(Hotseat hotseat) {
+        if (hotseat.getQsb() instanceof ViewGroup qsb && qsb.getChildAt(0) instanceof AxHomeRow row) {
+            row.updateBackgrounds();
+        }
         View icons = hotseat.getShortcutsAndWidgets();
         if (!hotseat.isHasVerticalHotseat()
                 && com.android.launcher3.axion.glass.AxGlass.isEnabled(hotseat.getContext())) {

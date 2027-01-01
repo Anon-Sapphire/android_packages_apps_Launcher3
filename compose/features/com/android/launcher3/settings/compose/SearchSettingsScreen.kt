@@ -333,6 +333,13 @@ internal fun SearchScreen(activity: Activity) {
     val suggestionsVisible = rememberPackageEnabled(SUGGESTIONS_PACKAGE)
     PreferenceGroup(title = stringResource(R.string.home_settings_search_bar_category)) {
         item {
+            BooleanPreference(
+                item = LauncherPrefsExt.HOTSEAT_HOME_ROW,
+                titleRes = R.string.home_row_title,
+                summaryRes = R.string.home_row_summary,
+            )
+        }
+        item {
             DockSearchProviderPreference(resumeVersion)
         }
         if (canConfigureSearchWidget) {

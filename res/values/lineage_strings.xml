@@ -358,4 +358,12 @@
     <string name="pref_disable_adaptive_icons_summary">Disable adaptive icons. This will affect icon shapes and custom shape masking.</string>
     <string name="icon_shape_title">Icon shape</string>
     <string name="icon_shape_system_default">System default</string>
+
+    <!-- Search pill and music player below the dock -->
+    <string name="home_row_title">Search and music row</string>
+    <string name="home_row_summary">A search pill below the dock. A small player opens beside it while music plays.</string>
+    <string name="home_row_previous">Previous track</string>
+    <string name="home_row_play">Play</string>
+    <string name="home_row_pause">Pause</string>
+    <string name="home_row_next">Next track</string>
 </resources>

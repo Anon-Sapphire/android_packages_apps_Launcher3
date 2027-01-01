@@ -65,6 +65,7 @@ import com.android.launcher3.deviceprofile.TaskbarProfile;
 import com.android.launcher3.deviceprofile.WorkspaceProfile;
 import com.android.launcher3.icons.DotRenderer;
 import com.android.launcher3.model.data.ItemInfo;
+import com.android.launcher3.qsb.AxHomeRow;
 import com.android.launcher3.qsb.OseWidgetManager;
 import com.android.launcher3.responsive.CalculatedCellSpec;
 import com.android.launcher3.responsive.CalculatedHotseatSpec;
@@ -682,7 +683,7 @@ public class DeviceProfile {
     }
 
     private boolean shouldEnableHotseatQsb(Context context) {
-        return OseWidgetManager.isSearchBarEnabled(context)
+        return (OseWidgetManager.isSearchBarEnabled(context) || AxHomeRow.isEnabled(context))
                 && getHotseatProfile().getQsbHeight() > 0;
     }
 

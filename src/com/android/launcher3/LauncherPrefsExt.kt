@@ -150,6 +150,9 @@ object LauncherPrefsExt {
         backedUpItem("pref_hotseat_search_bar", true, EncryptionType.SECURE_SETTINGS)
     @JvmField val HOTSEAT_SEARCH_PROVIDER =
         backedUpItem("pref_hotseat_search_provider", "none", EncryptionType.SECURE_SETTINGS)
+    /** Search pill with a music player beside it, see AxHomeRow. */
+    @JvmField val HOTSEAT_HOME_ROW =
+        backedUpItem("pref_hotseat_home_row", false, EncryptionType.SECURE_SETTINGS)
     @JvmField val WORKSPACE_DOUBLE_TAP_ACTION =
         backedUpItem(
             "pref_workspace_double_tap_action",
@@ -447,6 +450,7 @@ object LauncherPrefsExt {
         WORKSPACE_WIDGET_UNLIMITED_SIZE,
         HOTSEAT_SEARCH_BAR,
         HOTSEAT_SEARCH_PROVIDER,
+        HOTSEAT_HOME_ROW,
         WORKSPACE_DOUBLE_TAP_ACTION,
         WORKSPACE_PAGE_TRANSITION,
         ICON_PACK_PACKAGE,

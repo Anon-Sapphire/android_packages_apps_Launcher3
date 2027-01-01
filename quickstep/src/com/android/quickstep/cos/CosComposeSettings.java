@@ -98,7 +98,7 @@ public final class CosComposeSettings {
             row(composer, "OriginOS unlock style",
                     "Dock first, then rows rise from the bottom with a bounce",
                     sOrigin, value -> CosSettings.setUnlockOriginStyle(context, value));
-            row(composer, "Dock background",
+            row(composer, "Lunaris dock plate",
                     "Translucent panel behind the dock icons",
                     sDock, value -> CosSettings.setDockBackground(context, value));
             row(composer, "Liquid glass",

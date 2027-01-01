@@ -73,6 +73,13 @@ public final class AxDockBackground {
             row.updateBackgrounds();
         }
         View icons = hotseat.getShortcutsAndWidgets();
+        if (LauncherPrefs.get(hotseat.getContext())
+                .get(LauncherPrefsExt.WORKSPACE_DOCK_BACKGROUND)) {
+            // Hotseat draws its own dock bar; two plates on top of each other look wrong.
+            com.android.launcher3.axion.glass.AxGlass.clearBackground(icons);
+            if (icons.getBackground() != null) icons.setBackground(null);
+            return;
+        }
         if (!hotseat.isHasVerticalHotseat()
                 && com.android.launcher3.axion.glass.AxGlass.isEnabled(hotseat.getContext())) {
             android.graphics.drawable.Drawable glass =

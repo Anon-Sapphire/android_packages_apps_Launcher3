@@ -174,7 +174,7 @@ public final class CosSettings {
         add(home, context, KEY_UNLOCK_ORIGIN, "OriginOS unlock style",
                 "Dock first, then rows rise from the bottom with a bounce",
                 unlockOriginStyle(), false);
-        add(home, context, KEY_DOCK, "Dock background",
+        add(home, context, KEY_DOCK, "Lunaris dock plate",
                 "Translucent panel behind the dock icons",
                 dockBackground(context), false);
         add(home, context, KEY_GLASS, "Liquid glass",

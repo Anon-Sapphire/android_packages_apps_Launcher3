@@ -55,6 +55,13 @@ public class FloatingHeaderView extends LinearLayout implements
     private final Rect mHeaderClip = new Rect(0, 0, Integer.MAX_VALUE, Integer.MAX_VALUE);
     private final ValueAnimator mAnimator = ValueAnimator.ofInt(0, 0);
     private final Point mTempOffset = new Point();
+    private final OnLayoutChangeListener mRvLayoutChangeListener =
+            (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+                if ((bottom - top) != (oldBottom - oldTop)
+                        || (right - left) != (oldRight - oldLeft)) {
+                    applyVerticalMove();
+                }
+            };
     private final RecyclerView.OnScrollListener mOnScrollListener =
             new RecyclerView.OnScrollListener() {
                 @Override
@@ -97,6 +104,7 @@ public class FloatingHeaderView extends LinearLayout implements
     private int mTranslationY;
 
     private boolean mForwardToRecyclerView;
+    private boolean mUpdatingHeight;
 
     protected boolean mTabsHidden;
     protected int mMaxTranslation;
@@ -109,6 +117,7 @@ public class FloatingHeaderView extends LinearLayout implements
     private int mFloatingRowsHeight;
     // Offset of search bar. Adds to the floating view height when multi-line is supported.
     private int mSearchBarOffset = 0;
+    private int mRvBottomClipOffset = 0;
 
     // This is initialized once during inflation and stays constant after that. Fixed views
     // cannot be added or removed dynamically.
@@ -196,14 +205,29 @@ public class FloatingHeaderView extends LinearLayout implements
 
     @Override
     public void onHeightUpdated() {
-        int oldMaxHeight = mMaxTranslation;
-        updateExpectedHeight();
-
-        if (mMaxTranslation != oldMaxHeight || mFloatingRowsCollapsed) {
-            ActivityAllAppsContainerView parent = (ActivityAllAppsContainerView) getParent();
-            if (parent != null) {
-                parent.setupHeader();
+        if (mUpdatingHeight) {
+            return;
+        }
+        mUpdatingHeight = true;
+        try {
+            int oldMaxHeight = mMaxTranslation;
+            if (isSetUp()) {
+                for (FloatingHeaderRow row : mAllRows) {
+                    row.setup(this, mAllRows, mTabsHidden);
+                }
             }
+            updateExpectedHeight();
+
+            if (mMaxTranslation != oldMaxHeight || mFloatingRowsCollapsed) {
+                ActivityAllAppsContainerView parent = (ActivityAllAppsContainerView) getParent();
+                if (parent != null) {
+                    parent.setupHeader();
+                }
+            } else if (isSetUp()) {
+                syncToCurrentScroll();
+            }
+        } finally {
+            mUpdatingHeight = false;
         }
     }
 
@@ -239,17 +263,29 @@ public class FloatingHeaderView extends LinearLayout implements
 
     void setup(AllAppsRecyclerView mainRV, AllAppsRecyclerView workRV, SearchRecyclerView searchRV,
             int activeRV, boolean tabsHidden) {
+        setup(mainRV, workRV, searchRV, activeRV, tabsHidden, true /* scrollToTop */);
+    }
+
+    void setup(AllAppsRecyclerView mainRV, AllAppsRecyclerView workRV, SearchRecyclerView searchRV,
+            int activeRV, boolean tabsHidden, boolean scrollToTop) {
         for (FloatingHeaderRow row : mAllRows) {
             row.setup(this, mAllRows, tabsHidden);
         }
+
+        if (mMainRV != null) mMainRV.removeOnLayoutChangeListener(mRvLayoutChangeListener);
+        if (mWorkRV != null) mWorkRV.removeOnLayoutChangeListener(mRvLayoutChangeListener);
+        if (mSearchRV != null) mSearchRV.removeOnLayoutChangeListener(mRvLayoutChangeListener);
 
         mTabsHidden = tabsHidden;
         maybeSetTabVisibility(VISIBLE);
         mMainRV = mainRV;
         mWorkRV = workRV;
         mSearchRV = searchRV;
+        if (mMainRV != null) mMainRV.addOnLayoutChangeListener(mRvLayoutChangeListener);
+        if (mWorkRV != null) mWorkRV.addOnLayoutChangeListener(mRvLayoutChangeListener);
+        if (mSearchRV != null) mSearchRV.addOnLayoutChangeListener(mRvLayoutChangeListener);
         setActiveRV(activeRV);
-        reset(false);
+        reset(false, scrollToTop);
     }
 
     /** Whether this header has been set up previously. */
@@ -265,10 +301,13 @@ public class FloatingHeaderView extends LinearLayout implements
         mCurrentRV =
                 rvType == AdapterHolder.MAIN ? mMainRV
                 : rvType == AdapterHolder.WORK ? mWorkRV : mSearchRV;
-        mCurrentRV.addOnScrollListener(mOnScrollListener);
+        if (mCurrentRV != null) {
+            mCurrentRV.addOnScrollListener(mOnScrollListener);
+        }
         maybeSetTabVisibility(rvType == AdapterHolder.SEARCH ? GONE : VISIBLE);
 
         updateExpectedHeight();
+        syncToCurrentScroll();
     }
 
     /** Update tab visibility to the given state, only if tabs are active (work profile exists). */
@@ -350,19 +389,34 @@ public class FloatingHeaderView extends LinearLayout implements
             // Add back spacing that is otherwise covered by the tabs.
             clipTop += mTabsAdditionalPaddingTop;
         }
-        mRVClip.top = mTabsHidden || mFloatingRowsCollapsed ? clipTop : 0;
+        int rvClipTop = mTabsHidden || mFloatingRowsCollapsed ? clipTop : 0;
         mHeaderClip.top = clipTop;
         // clipping on a draw might cause additional redraw
         setClipBounds(mHeaderClip);
-        if (mMainRV != null) {
-            mMainRV.setClipBounds(mRVClip);
+        applyRvClipBounds(mMainRV, rvClipTop);
+        applyRvClipBounds(mWorkRV, rvClipTop);
+        applyRvClipBounds(mSearchRV, rvClipTop);
+    }
+
+    private void applyRvClipBounds(View rv, int clipTop) {
+        if (rv == null) {
+            return;
         }
-        if (mWorkRV != null) {
-            mWorkRV.setClipBounds(mRVClip);
+        int clipRight = rv.getWidth() > 0 ? rv.getWidth() : Integer.MAX_VALUE;
+        int clipBottom = rv.getHeight() > 0
+                ? Math.max(clipTop, rv.getHeight() - mRvBottomClipOffset)
+                : Integer.MAX_VALUE;
+        mRVClip.set(0, clipTop, clipRight, clipBottom);
+        rv.setClipBounds(mRVClip);
+    }
+
+    public void setRvBottomClipOffset(int bottomClipOffset) {
+        int clamped = Math.max(0, bottomClipOffset);
+        if (mRvBottomClipOffset == clamped) {
+            return;
         }
-        if (mSearchRV != null) {
-            mSearchRV.setClipBounds(mRVClip);
-        }
+        mRvBottomClipOffset = clamped;
+        applyVerticalMove();
     }
 
     /**
@@ -385,9 +439,25 @@ public class FloatingHeaderView extends LinearLayout implements
         reset(animate, true);
     }
 
+    void syncToCurrentScroll() {
+        int currentOffset = mCurrentRV != null ? mCurrentRV.computeVerticalScrollOffset() : 0;
+        mHeaderCollapsed = false;
+        mSnappedScrolledY = -mMaxTranslation;
+        if (currentOffset > 0) {
+            moved(-currentOffset);
+        } else {
+            mTranslationY = 0;
+        }
+        applyVerticalMove();
+    }
+
     public void reset(boolean animate, boolean scrollToTop) {
         if (mAnimator.isStarted()) {
             mAnimator.cancel();
+        }
+        if (!scrollToTop) {
+            syncToCurrentScroll();
+            return;
         }
         if (animate) {
             mAnimator.setIntValues(mTranslationY, 0);
@@ -400,7 +470,7 @@ public class FloatingHeaderView extends LinearLayout implements
         }
         mHeaderCollapsed = false;
         mSnappedScrolledY = -mMaxTranslation;
-        if (scrollToTop) {
+        if (mCurrentRV != null) {
             mCurrentRV.scrollToTop();
         }
     }

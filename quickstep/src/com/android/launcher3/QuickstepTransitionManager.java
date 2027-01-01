@@ -821,6 +821,8 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
             windowTargetBounds.bottom = Math.min(bottomInsetPos[0],
                     windowTargetBounds.bottom);
         }
+        // The icon or widget has to be measured at its plain place.
+        if (mLauncher.getWorkspace() != null) mLauncher.getWorkspace().resetPageTransition();
         boolean appTargetsAreTranslucent = areAllTargetsTranslucent(appTargets);
 
         RectF launcherIconBounds = new RectF();
@@ -1162,6 +1164,8 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
                     FloatingWidgetView.getDefaultBackgroundColor(mLauncher, openingTarget);
         }
 
+        // The icon or widget has to be measured at its plain place.
+        if (mLauncher.getWorkspace() != null) mLauncher.getWorkspace().resetPageTransition();
         final float finalWindowRadius = getWindowCornerRadius(mLauncher);
         final FloatingWidgetView floatingView = FloatingWidgetView.getFloatingWidgetView(mLauncher,
                 v, widgetBackgroundBounds,
@@ -2876,6 +2880,8 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
             windowTargetBounds.bottom = Math.min(bottomInsetPos[0],
                     windowTargetBounds.bottom);
         }
+        // The icon or widget has to be measured at its plain place.
+        if (mLauncher.getWorkspace() != null) mLauncher.getWorkspace().resetPageTransition();
         boolean appTargetsAreTranslucent = areAllTargetsTranslucent(appTargets);
 
         RectF launcherIconBounds = new RectF();
@@ -3260,6 +3266,8 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
                     FloatingWidgetView.getDefaultBackgroundColor(mLauncher, openingTarget);
         }
 
+        // The icon or widget has to be measured at its plain place.
+        if (mLauncher.getWorkspace() != null) mLauncher.getWorkspace().resetPageTransition();
         final float finalWindowRadius = getWindowCornerRadius(mLauncher);
         final FloatingWidgetView floatingView = FloatingWidgetView.getFloatingWidgetView(mLauncher,
                 v, widgetBackgroundBounds,

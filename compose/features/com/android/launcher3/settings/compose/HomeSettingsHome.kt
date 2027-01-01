@@ -67,6 +67,9 @@ internal fun HomeScreen(
     }
     PreferenceGroup(title = stringResource(R.string.home_settings_style_category)) {
         item {
+            PageTransitionPreference()
+        }
+        item {
             BooleanPreference(
                 item = LauncherPrefsExt.WORKSPACE_WALLPAPER_SCROLLING,
                 titleRes = R.string.home_wallpaper_scrolling_title,
@@ -191,6 +194,26 @@ private fun DoubleTapActionPreference() {
             actionPreference.onChange(it)
             sleepPreference.onChange(it == AxWorkspaceGesturePrefs.ACTION_SLEEP)
         },
+    )
+}
+
+@Composable
+private fun PageTransitionPreference() {
+    val preference = rememberLauncherPreference(LauncherPrefsExt.WORKSPACE_PAGE_TRANSITION)
+    val options = listOf(
+        "slide" to stringResource(R.string.home_page_transition_slide),
+        "stack" to stringResource(R.string.home_page_transition_stack),
+        "cube" to stringResource(R.string.home_page_transition_cube),
+        "fade" to stringResource(R.string.home_page_transition_fade),
+        "zoom" to stringResource(R.string.home_page_transition_zoom),
+        "flip" to stringResource(R.string.home_page_transition_flip),
+        "tilt" to stringResource(R.string.home_page_transition_tilt),
+    )
+    ListPreference(
+        title = stringResource(R.string.home_page_transition_title),
+        options = options,
+        value = preference.value.takeIf { value -> options.any { it.first == value } } ?: "slide",
+        onValueChange = preference.onChange,
     )
 }
 

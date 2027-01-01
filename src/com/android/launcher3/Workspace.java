@@ -321,6 +321,9 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
 
     // Handles workspace state transitions
     private final WorkspaceStateTransitionAnimation mStateTransitionAnimation;
+    private final WorkspacePageTransition mPageTransition;
+    private final LauncherPrefChangeListener mPageTransitionListener =
+            key -> updatePageTransitionStyle();
     private android.view.ScaleGestureDetector mPinchDetector;
 
     private final StatsLogManager mStatsLogManager;
@@ -363,6 +366,8 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
         mLauncher = Launcher.getLauncher(context);
         mLauncherUiState = mLauncher.getLauncherUiState();
         mStateTransitionAnimation = new WorkspaceStateTransitionAnimation(mLauncher, this);
+        mPageTransition = new WorkspacePageTransition(this);
+        setChildrenDrawingOrderEnabled(true);
         mWallpaperManager = WallpaperManager.getInstance(context);
         mAllAppsIconSize = mLauncher.getDeviceProfile().getAllAppsProfile().getIconSizePx();
         mWallpaperOffset = new WallpaperOffsetInterpolator(this);
@@ -523,6 +528,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
 
     @Override
     public void onDragStart(DragObject dragObject, DragOptions options) {
+        resetPageTransition();
         if (mLauncher.getShakeDetector() != null) {
             mLauncher.getShakeDetector().stop();
         }
@@ -671,6 +677,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
 
     @Override
     public void onViewRemoved(View child) {
+        resetPageTransition();
         super.onViewRemoved(child);
         mLauncher.updatePaginationArrowVisibilities();
     }
@@ -1317,6 +1324,8 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
     }
 
     protected void onPageEndTransition() {
+        resetPageTransition();
+        updatePageAlphaValues();
         super.onPageEndTransition();
         updateChildrenLayersEnabled();
 
@@ -1383,10 +1392,61 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
             showPageIndicatorAtCurrentScroll();
         }
 
+        updatePageTransition();
         updatePageAlphaValues();
         updatePageScrollValues();
         updateHomeClock();
         enableHwLayersOnVisiblePages();
+    }
+
+    private void updatePageTransition() {
+        if (mPageTransition == null || !mPageTransition.isEnabled()) {
+            return;
+        }
+        if (isPageInTransition() && isPageScrollsInitialized() && !workspaceInModalState()
+                && !mIsSwitchingState && !mDragController.isDragging() && mOverlayProgress == 0f
+                && ValueAnimator.areAnimatorsEnabled()
+                && (getLayoutTransition() == null || !getLayoutTransition().isRunning())) {
+            mPageTransition.apply();
+        } else {
+            mPageTransition.reset();
+        }
+    }
+
+    /** Puts the pages back to their plain place, before something else animates them. */
+    public void resetPageTransition() {
+        if (mPageTransition != null) {
+            mPageTransition.reset();
+        }
+    }
+
+    private void updatePageTransitionStyle() {
+        mPageTransition.setStyle(LauncherPrefsExt.WORKSPACE_PAGE_TRANSITION.get(getContext()));
+        invalidate();
+    }
+
+    @Override
+    public int[] getVisibleChildrenRange() {
+        return mPageTransition != null && mPageTransition.isActive()
+                ? mPageTransition.getVisibleChildrenRange() : super.getVisibleChildrenRange();
+    }
+
+    @Override
+    protected int getChildDrawingOrder(int childCount, int drawingPosition) {
+        return mPageTransition != null && mPageTransition.drawsInReverse() && !mIsRtl
+                ? childCount - drawingPosition - 1
+                : super.getChildDrawingOrder(childCount, drawingPosition);
+    }
+
+    @Override
+    public int getLayoutTransitionOffsetForPage(int index) {
+        View page = mPageTransition != null && mPageTransition.isActive()
+                && isPageScrollsInitialized() ? getPageAt(index) : null;
+        if (page == null) {
+            return super.getLayoutTransitionOffsetForPage(index);
+        }
+        int baselineX = getScrollForPage(index) + (mIsRtl ? getPaddingRight() : getPaddingLeft());
+        return (int) (page.getLeft() + mPageTransition.getOriginalTranslationX(page) - baselineX);
     }
 
     public void showPageIndicatorAtCurrentScroll() {
@@ -1511,7 +1571,8 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
                     float scrollProgress = getScrollProgress(screenCenter, child, i);
                     float alpha = 1 - Math.abs(scrollProgress);
                     if (mWorkspaceFadeInAdjacentScreens) {
-                        child.getShortcutsAndWidgets().setAlpha(alpha);
+                        child.getShortcutsAndWidgets().setAlpha(
+                                mPageTransition.isActive() ? 1f : alpha);
                     } else {
                         // Pages that are off-screen aren't important for accessibility.
                         child.getShortcutsAndWidgets().setImportantForAccessibility(
@@ -1536,6 +1597,9 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
 
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        updatePageTransitionStyle();
+        LauncherPrefs.get(getContext()).addListener(mPageTransitionListener,
+                LauncherPrefsExt.WORKSPACE_PAGE_TRANSITION);
         mWallpaperOffset.setWindowToken(getWindowToken());
         computeScroll();
         mLauncher.getStateManager().addStateListener(mAccessibilityDropListener);
@@ -1543,12 +1607,16 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
 
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        LauncherPrefs.get(getContext()).removeListener(mPageTransitionListener,
+                LauncherPrefsExt.WORKSPACE_PAGE_TRANSITION);
+        resetPageTransition();
         mWallpaperOffset.setWindowToken(null);
         mLauncher.getStateManager().removeStateListener(mAccessibilityDropListener);
     }
 
     @Override
     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        resetPageTransition();
         mHasOnLayoutBeenCalled = true; // b/349929393 - is the required call to onLayout not done?
         if (mUnlockWallpaperFromDefaultPageOnLayout) {
             mWallpaperOffset.setLockToDefaultPage(false);
@@ -1559,6 +1627,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
             mWallpaperOffset.jumpToFinal();
         }
         super.onLayout(changed, left, top, right, bottom);
+        updatePageTransition();
         updatePageAlphaValues();
         updateHomeClock();
     }
@@ -1595,7 +1664,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
         return getScrollProgress(screenCenter, mainPage, DEFAULT_PAGE);
     }
 
-    /** Axion has no roll page transition (Lunaris page transitions are not ported). */
+    /** The roll style of Lunaris is left out: it needs a layer per icon column in each frame. */
     public boolean isRollPageTransitionActive() {
         return false;
     }
@@ -1688,6 +1757,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
 
     private void onStartStateTransition() {
         mIsSwitchingState = true;
+        resetPageTransition();
         mTransitionProgress = 0;
 
         updateChildrenLayersEnabled();
@@ -1719,6 +1789,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
     @Override
     public void setStateWithAnimation(
             LauncherState toState, StateAnimationConfig config, PendingAnimation animation) {
+        resetPageTransition();
         StateTransitionListener listener = new StateTransitionListener();
         mLauncher.getStateManager().getState().onLeavingState(mLauncher, toState);
         mStateTransitionAnimation.setStateWithAnimation(toState, config, animation);

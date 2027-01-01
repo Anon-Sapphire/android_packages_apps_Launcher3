@@ -119,6 +119,7 @@ class ScalingWorkspaceRevealAnim(
         val hotseat = launcher.hotseat
 
         // Interrupt the current animation, if any.
+        workspace.resetPageTransition()
         Animations.cancelOngoingAnimation(workspace)
         Animations.cancelOngoingAnimation(hotseat)
 

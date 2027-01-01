@@ -156,6 +156,9 @@ object LauncherPrefsExt {
             "none",
             EncryptionType.SECURE_SETTINGS,
         )
+    /** Style for swiping between home pages, see WorkspacePageTransition. */
+    @JvmField val WORKSPACE_PAGE_TRANSITION =
+        backedUpItem("pref_workspace_page_transition", "slide", EncryptionType.SECURE_SETTINGS)
     @JvmField val ICON_PACK_PACKAGE =
         backedUpItem("pref_icon_pack_package", "", EncryptionType.SECURE_SETTINGS)
     @JvmField val THEMED_ICONS_ENABLED =
@@ -436,6 +439,7 @@ object LauncherPrefsExt {
         HOTSEAT_SEARCH_BAR,
         HOTSEAT_SEARCH_PROVIDER,
         WORKSPACE_DOUBLE_TAP_ACTION,
+        WORKSPACE_PAGE_TRANSITION,
         ICON_PACK_PACKAGE,
         THEMED_ICONS_ENABLED,
         THEMED_ICON_PACK,

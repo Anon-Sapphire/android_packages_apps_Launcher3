@@ -26,6 +26,7 @@ internal object HomeSettingsRoutes {
     const val HOME = "home"
     const val ICONS = "icons"
     const val HOME_GRID = "home_grid"
+    const val SLEEP_ANIMATION = "sleep_animation"
     const val OVERVIEW = "overview"
     const val ALL_APPS = "all_apps"
     const val ALL_APPS_FOLDERS = "all_apps_folders"
@@ -173,7 +174,8 @@ internal fun parentRoute(route: String?): String? = when (route) {
     HomeSettingsRoutes.ABOUT -> HomeSettingsRoutes.ROOT
     HomeSettingsRoutes.NOTIFICATIONS,
     HomeSettingsRoutes.ICONS -> HomeSettingsRoutes.GENERAL
-    HomeSettingsRoutes.HOME_GRID -> HomeSettingsRoutes.HOME
+    HomeSettingsRoutes.HOME_GRID,
+    HomeSettingsRoutes.SLEEP_ANIMATION -> HomeSettingsRoutes.HOME
     HomeSettingsRoutes.ALL_APPS_FOLDERS,
     HomeSettingsRoutes.ALL_APPS_SMART_DRAWER -> HomeSettingsRoutes.ALL_APPS
     else -> null
@@ -185,6 +187,7 @@ internal fun routeTitle(route: String): Int = when (route) {
     HomeSettingsRoutes.HOME -> R.string.home_screen
     HomeSettingsRoutes.ICONS -> R.string.icon_settings_title
     HomeSettingsRoutes.HOME_GRID -> R.string.home_grid_title
+    HomeSettingsRoutes.SLEEP_ANIMATION -> R.string.sleep_animation_title
     HomeSettingsRoutes.OVERVIEW -> R.string.home_settings_overview_category
     HomeSettingsRoutes.ALL_APPS -> R.string.all_apps_drawer_settings_title
     HomeSettingsRoutes.ALL_APPS_FOLDERS -> R.string.all_apps_folders_title

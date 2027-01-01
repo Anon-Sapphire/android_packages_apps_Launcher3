@@ -98,6 +98,7 @@ import android.media.permission.SafeCloseable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.IRemoteCallback;
+import android.os.SystemClock;
 import android.os.SystemProperties;
 import android.os.Trace;
 import android.os.UserHandle;
@@ -129,6 +130,7 @@ import com.android.launcher3.Flags;
 import com.android.launcher3.GestureNavContract;
 import com.android.launcher3.InvariantDeviceProfile;
 import com.android.launcher3.Launcher;
+import com.android.launcher3.LauncherPrefsExt;
 import com.android.launcher3.LauncherSettings.Favorites;
 import com.android.launcher3.LauncherState;
 import com.android.launcher3.QuickstepAccessibilityDelegate;
@@ -215,6 +217,8 @@ import com.android.quickstep.util.AsyncClockEventDelegate;
 import com.android.quickstep.util.LauncherUnlockAnimationController;
 import com.android.quickstep.util.LauncherUnfoldAnimationController;
 import com.android.quickstep.util.QuickstepOnboardingPrefs;
+import com.android.quickstep.util.ScreenOffEffectView;
+import com.android.quickstep.util.ScreenOffSuctionAnimator;
 import com.android.quickstep.util.SplitSelectStateController;
 import com.android.quickstep.util.SplitTask;
 import com.android.quickstep.util.SplitToWorkspaceController;
@@ -284,6 +288,7 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
     private @Nullable LauncherUnlockAnimationController mLauncherUnlockAnimationController;
 
     private SplitSelectStateController mSplitSelectStateController;
+    private @Nullable ScreenOffSuctionAnimator mScreenOffAnimator;
     private SplitWithKeyboardShortcutController mSplitWithKeyboardShortcutController;
     private SplitToWorkspaceController mSplitToWorkspaceController;
     private BubbleBarLocation mBubbleBarLocation;
@@ -741,6 +746,10 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
             mLauncherUnlockAnimationController = null;
         }
         mTISBindHelper.onDestroy();
+        if (mScreenOffAnimator != null) {
+            mScreenOffAnimator.destroy();
+            mScreenOffAnimator = null;
+        }
 
         if (mLauncherUnfoldAnimationController != null) {
             mLauncherUnfoldAnimationController.onDestroy();
@@ -1379,7 +1388,38 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
     @Override
     public void onSleepEvent(MotionEvent ev) {
         super.onSleepEvent(ev);
+        if (mScreenOffAnimator != null && mScreenOffAnimator.isRunning()) {
+            return;
+        }
+        if (LauncherPrefsExt.SLEEP_GESTURE_ANIMATION.get(this)) {
+            final float x = ev.getRawX();
+            final float y = ev.getRawY();
+            final long downTime = ev.getDownTime();
+            if (mScreenOffAnimator == null) {
+                mScreenOffAnimator = new ScreenOffSuctionAnimator(this);
+            }
+            final int style = ScreenOffEffectView.styleFromPref(
+                    LauncherPrefsExt.SLEEP_GESTURE_ANIMATION_STYLE.get(this));
+            if (mScreenOffAnimator.start(x, y, getTaskbarRootView(), style, completed -> {
+                // The time of the double tap is past by now.
+                final MotionEvent event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(),
+                        completed ? MotionEvent.ACTION_UP : MotionEvent.ACTION_DOWN, x, y, 0);
+                SystemUiProxy.INSTANCE.get(this).onSleepEvent(event);
+                event.recycle();
+            })) {
+                return;
+            }
+        }
         SystemUiProxy.INSTANCE.get(this).onSleepEvent(ev);
+    }
+
+    /** The bar with the navigation handle, it is hidden while the screen-off animation plays. */
+    private @Nullable View getTaskbarRootView() {
+        TaskbarManager taskbarManager = mTISBindHelper.getTaskbarManager();
+        if (taskbarManager == null || taskbarManager.getCurrentActivityContext() == null) {
+            return null;
+        }
+        return taskbarManager.getCurrentActivityContext().getDragLayer();
     }
 
     @Override

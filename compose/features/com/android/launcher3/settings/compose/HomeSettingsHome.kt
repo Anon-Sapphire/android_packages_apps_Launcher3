@@ -38,6 +38,7 @@ internal fun HomeScreen(
     val googleSearchVisible = rememberPackageEnabled(SEARCH_PACKAGE)
     val showDock = rememberLauncherPreference(LauncherPrefsExt.WORKSPACE_SHOW_DOCK)
     val showDockBackground = rememberLauncherPreference(LauncherPrefsExt.WORKSPACE_DOCK_BACKGROUND)
+    val doubleTapSleeps = rememberLauncherPreference(LauncherPrefsExt.SLEEP_GESTURE)
     PreferenceGroup(title = stringResource(R.string.home_settings_layout_category)) {
         item {
             CategoryPreference(
@@ -179,6 +180,15 @@ internal fun HomeScreen(
     PreferenceGroup(title = stringResource(R.string.home_settings_gestures_category)) {
         item {
             DoubleTapActionPreference()
+        }
+        if (doubleTapSleeps.value) {
+            item {
+                CategoryPreference(
+                    titleRes = R.string.sleep_animation_title,
+                    summaryRes = R.string.sleep_animation_summary,
+                    onClick = { onNavigate(HomeSettingsRoutes.SLEEP_ANIMATION) },
+                )
+            }
         }
     }
     PreferenceGroup(title = stringResource(R.string.home_settings_behavior_category)) {

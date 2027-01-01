@@ -435,6 +435,16 @@ object LauncherPrefsExt {
         backedUpItem("pref_liquid_glass_tint", 50, EncryptionType.SECURE_SETTINGS)
     @JvmField val SLEEP_GESTURE =
         backedUpItem("pref_sleep_gesture", false, EncryptionType.SECURE_SETTINGS)
+    /** Plays an animation before double tap to sleep turns the screen off. */
+    @JvmField val SLEEP_GESTURE_ANIMATION =
+        backedUpItem("pref_sleep_gesture_animation", true, EncryptionType.SECURE_SETTINGS)
+    /** One of the names in ScreenOffEffectView.styleFromPref. */
+    @JvmField val SLEEP_GESTURE_ANIMATION_STYLE =
+        backedUpItem(
+            "pref_sleep_gesture_animation_style",
+            "suction",
+            EncryptionType.SECURE_SETTINGS,
+        )
     @JvmField val RECENTS_SHOW_LOCK_BUTTON =
         backedUpItem(
             "pref_recents_show_lock_button",
@@ -552,6 +562,8 @@ object LauncherPrefsExt {
         ALL_APPS_BG_OPACITY,
         SHOW_ALLAPPS_PREDICTIONS,
         SLEEP_GESTURE,
+        SLEEP_GESTURE_ANIMATION,
+        SLEEP_GESTURE_ANIMATION_STYLE,
         RECENTS_SHOW_LOCK_BUTTON,
         RECENTS_SHOW_FREEFORM_BUTTON,
         RECENTS_MEMINFO,

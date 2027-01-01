@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.doOnPreDraw
 import com.android.launcher3.LauncherAppState
 import com.android.launcher3.R
 import com.android.launcher3.WorkspaceLayoutManager
@@ -102,15 +103,16 @@ internal fun HomeSettingsPreview(
 }
 
 @Composable
-private fun LauncherRenderPreview(
+internal fun LauncherRenderPreview(
     key: String,
     cornerRadius: Dp,
     modifier: Modifier,
+    onReady: ((View) -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val cornerRadiusPx = with(density) { cornerRadius.toPx() }
     AndroidView(
-        factory = { context -> LauncherPreviewFrame(context) },
+        factory = { context -> LauncherPreviewFrame(context).also { it.onReady = onReady } },
         modifier = modifier,
         update = { it.render(key, cornerRadiusPx) },
         onRelease = { it.release() },
@@ -121,6 +123,8 @@ private class LauncherPreviewFrame(context: Context) : FrameLayout(context) {
 
     private var renderer: LauncherPreviewRenderer? = null
     private var renderKey: String? = null
+    /** Called with this view once the home screen is in it and has its place. */
+    var onReady: ((View) -> Unit)? = null
     private var previewView: View? = null
     private var cornerRadiusPx = 0f
     private val wallpaperDrawable = runCatching {
@@ -180,6 +184,7 @@ private class LauncherPreviewFrame(context: Context) : FrameLayout(context) {
                     ),
                 )
                 fitChild(view)
+                onReady?.let { ready -> doOnPreDraw { post { ready(this) } } }
             }
         }
     }
@@ -255,7 +260,7 @@ private class LauncherPreviewFrame(context: Context) : FrameLayout(context) {
     }
 }
 
-private data class LauncherPreviewSpec(
+internal data class LauncherPreviewSpec(
     val aspectRatio: Float,
     val widthFraction: Float,
     val minHeight: Dp,
@@ -264,7 +269,7 @@ private data class LauncherPreviewSpec(
 )
 
 @Composable
-private fun rememberLauncherPreviewSpec(context: Context): LauncherPreviewSpec {
+internal fun rememberLauncherPreviewSpec(context: Context): LauncherPreviewSpec {
     val configuration = LocalConfiguration.current
     return remember(
         context,

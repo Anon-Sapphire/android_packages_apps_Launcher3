@@ -324,6 +324,8 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
     private final WorkspacePageTransition mPageTransition;
     private final LauncherPrefChangeListener mPageTransitionListener =
             key -> updatePageTransitionStyle();
+    private final LauncherPrefChangeListener mRubberOverscrollListener = key -> updateEdgeEffects();
+    private boolean mRubberOverscroll;
     private android.view.ScaleGestureDetector mPinchDetector;
 
     private final StatsLogManager mStatsLogManager;
@@ -1350,7 +1352,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
     public void setLauncherOverlay(LauncherOverlayTouchProxy overlay) {
         final EdgeEffectCompat newEffect;
         if (overlay == null) {
-            newEffect = new EdgeEffectCompat(getContext());
+            newEffect = createPageEdgeEffect(!mIsRtl);
             mOverlayEdgeEffect = null;
         } else {
             newEffect = mOverlayEdgeEffect = new OverlayEdgeEffect(getContext(), overlay);
@@ -1400,14 +1402,19 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
     }
 
     private void updatePageTransition() {
-        if (mPageTransition == null || !mPageTransition.isEnabled()) {
+        if (mPageTransition == null) {
             return;
         }
-        if (isPageInTransition() && isPageScrollsInitialized() && !workspaceInModalState()
+        float edgeTranslation = getEdgeTranslation();
+        boolean hasEffect = mPageTransition.isEnabled() || edgeTranslation != 0f;
+        if (!hasEffect && !mPageTransition.isActive()) {
+            return;
+        }
+        if (hasEffect && isPageInTransition() && isPageScrollsInitialized() && !workspaceInModalState()
                 && !mIsSwitchingState && !mDragController.isDragging() && mOverlayProgress == 0f
                 && ValueAnimator.areAnimatorsEnabled()
                 && (getLayoutTransition() == null || !getLayoutTransition().isRunning())) {
-            mPageTransition.apply();
+            mPageTransition.apply(edgeTranslation);
         } else {
             mPageTransition.reset();
         }
@@ -1418,6 +1425,49 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
         if (mPageTransition != null) {
             mPageTransition.reset();
         }
+        if (mRubberOverscroll) {
+            if (mEdgeGlowLeft != mOverlayEdgeEffect) {
+                mEdgeGlowLeft.finish();
+            }
+            if (mEdgeGlowRight != mOverlayEdgeEffect) {
+                mEdgeGlowRight.finish();
+            }
+        }
+    }
+
+    private EdgeEffectCompat createPageEdgeEffect(boolean left) {
+        return mRubberOverscroll
+                ? new WorkspacePageEdgeEffect(getContext(), this, left)
+                : new EdgeEffectCompat(getContext());
+    }
+
+    /** The side of the launcher overlay keeps its own effect. */
+    private void updateEdgeEffects() {
+        boolean rubber = LauncherPrefsExt.WORKSPACE_RUBBER_OVERSCROLL.get(getContext());
+        if (mRubberOverscroll == rubber) {
+            return;
+        }
+        resetPageTransition();
+        mRubberOverscroll = rubber;
+        if (mOverlayEdgeEffect == null || mIsRtl) {
+            mEdgeGlowLeft = createPageEdgeEffect(true);
+        }
+        if (mOverlayEdgeEffect == null || !mIsRtl) {
+            mEdgeGlowRight = createPageEdgeEffect(false);
+        }
+        invalidate();
+    }
+
+    /** How far the page at the edge is pulled away from it, 0 when it rests. */
+    private float getEdgeTranslation() {
+        if (!mRubberOverscroll) {
+            return 0f;
+        }
+        float left = mEdgeGlowLeft instanceof WorkspacePageEdgeEffect
+                ? mEdgeGlowLeft.getDistance() : 0f;
+        float right = mEdgeGlowRight instanceof WorkspacePageEdgeEffect
+                ? mEdgeGlowRight.getDistance() : 0f;
+        return (left - right) * getWidth() / 3f;
     }
 
     private void updatePageTransitionStyle() {
@@ -1598,8 +1648,11 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         updatePageTransitionStyle();
+        updateEdgeEffects();
         LauncherPrefs.get(getContext()).addListener(mPageTransitionListener,
                 LauncherPrefsExt.WORKSPACE_PAGE_TRANSITION);
+        LauncherPrefs.get(getContext()).addListener(mRubberOverscrollListener,
+                LauncherPrefsExt.WORKSPACE_RUBBER_OVERSCROLL);
         mWallpaperOffset.setWindowToken(getWindowToken());
         computeScroll();
         mLauncher.getStateManager().addStateListener(mAccessibilityDropListener);
@@ -1609,6 +1662,8 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
         super.onDetachedFromWindow();
         LauncherPrefs.get(getContext()).removeListener(mPageTransitionListener,
                 LauncherPrefsExt.WORKSPACE_PAGE_TRANSITION);
+        LauncherPrefs.get(getContext()).removeListener(mRubberOverscrollListener,
+                LauncherPrefsExt.WORKSPACE_RUBBER_OVERSCROLL);
         resetPageTransition();
         mWallpaperOffset.setWindowToken(null);
         mLauncher.getStateManager().removeStateListener(mAccessibilityDropListener);
@@ -1634,6 +1689,14 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
 
     @Override
     protected void dispatchDraw(Canvas canvas) {
+        if (mRubberOverscroll) {
+            // The edge moves without a scroll, so follow it here.
+            boolean wasActive = mPageTransition.isActive();
+            updatePageTransition();
+            if (wasActive != mPageTransition.isActive()) {
+                updatePageAlphaValues();
+            }
+        }
         // Lunaris home clock: follow the page transforms of this frame.
         updateHomeClock();
         super.dispatchDraw(canvas);

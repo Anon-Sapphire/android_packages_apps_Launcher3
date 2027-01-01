@@ -21,6 +21,7 @@ import static com.android.launcher3.util.OverviewReleaseFlags.enableGridOnlyOver
 import android.app.ActivityManager;
 import android.content.Context;
 import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.graphics.Rect;
 import android.util.AttributeSet;
 import android.util.Log;
@@ -38,6 +39,9 @@ import androidx.annotation.Nullable;
 
 import com.android.launcher3.DeviceProfile;
 import com.android.launcher3.Insettable;
+import com.android.launcher3.LauncherPrefChangeListener;
+import com.android.launcher3.LauncherPrefs;
+import com.android.launcher3.LauncherPrefsExt;
 import com.android.launcher3.R;
 import com.android.launcher3.anim.AnimatedFloat;
 import com.android.launcher3.util.DisplayController;
@@ -156,6 +160,8 @@ public class OverviewActionsView<T extends OverlayUICallbacks> extends FrameLayo
      * mActionButtons, since it is the sole button that appears for a grouped task.
      */
     private Button mSaveAppPairButton;
+    private View mMemInfo;
+    private final LauncherPrefChangeListener mMemInfoListener = key -> updateMemInfo();
 
     @ActionsHiddenFlags
     private int mHiddenFlags;
@@ -221,7 +227,43 @@ public class OverviewActionsView<T extends OverlayUICallbacks> extends FrameLayo
         mFreeformButton = findViewById(R.id.action_freeform);
         mFreeformButton.setOnClickListener(this);
         findViewById(R.id.action_clear_all).setOnClickListener(this);
+        mMemInfo = findViewById(R.id.action_meminfo);
+        updateMemInfo();
         mSaveAppPairButton.setOnClickListener(this);
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        LauncherPrefs.get(getContext()).addListener(mMemInfoListener,
+                LauncherPrefsExt.RECENTS_MEMINFO);
+        updateMemInfo();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        LauncherPrefs.get(getContext()).removeListener(mMemInfoListener,
+                LauncherPrefsExt.RECENTS_MEMINFO);
+        super.onDetachedFromWindow();
+    }
+
+    /** Shows or hides the memory text, and makes the buttons as much taller as it needs. */
+    private void updateMemInfo() {
+        boolean show = LauncherPrefsExt.RECENTS_MEMINFO.get(getContext());
+        int visibility = show ? VISIBLE : GONE;
+        if (mMemInfo.getVisibility() == visibility) {
+            return;
+        }
+        mMemInfo.setVisibility(visibility);
+        Resources res = getResources();
+        int height = res.getDimensionPixelSize(R.dimen.overview_actions_stack_height);
+        if (show) {
+            height += res.getDimensionPixelSize(R.dimen.recents_meminfo_height)
+                    + res.getDimensionPixelSize(R.dimen.recents_meminfo_top_margin);
+        }
+        mActionButtons.getLayoutParams().height = height;
+        updateVerticalMargin(DisplayController.getNavigationMode(getContext()));
+        mActionButtons.requestLayout();
     }
 
     /**

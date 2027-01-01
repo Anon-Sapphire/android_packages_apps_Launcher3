@@ -43,6 +43,13 @@ internal fun GeneralScreen(
             item {
                 NotificationDotsPreferenceItem(activity)
             }
+            item {
+                BooleanPreference(
+                    item = LauncherPrefsExt.NOTIFICATION_BADGE_COUNT,
+                    titleRes = R.string.notification_badge_count_title,
+                    summaryRes = R.string.notification_badge_count_summary,
+                )
+            }
         }
     }
     PreferenceGroup(title = stringResource(R.string.pref_launcher_blur_category)) {

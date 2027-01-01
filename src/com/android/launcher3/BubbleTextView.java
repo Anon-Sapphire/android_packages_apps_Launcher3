@@ -82,6 +82,7 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 
 import com.android.launcher3.accessibility.BaseAccessibilityDelegate;
 import com.android.launcher3.dot.DotInfo;
+import com.android.launcher3.dot.NotificationBadgeCounter;
 import com.android.launcher3.dragndrop.DragOptions.PreDragCondition;
 import com.android.launcher3.dragndrop.DraggableView;
 import com.android.launcher3.folder.FolderIcon;
@@ -209,6 +210,10 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
 
     @ViewDebug.ExportedProperty(category = "launcher")
     private DotInfo mDotInfo;
+    private int mLastDotCount;
+    private boolean mShowBadgeCount;
+    private NotificationBadgeCounter mBadgeCounter;
+    private final int mDotColor;
     private final DotRenderer mDotRenderer;
     @ViewDebug.ExportedProperty(category = "launcher", deepExport = true)
     protected final DotRenderer.DrawParams mDotParams;
@@ -343,7 +348,8 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
         mLongPressHelper = new CheckLongPressHelper(this);
 
         mDotParams = new DotRenderer.DrawParams();
-        mDotParams.setDotColor(Themes.getAttrColor(context, R.attr.notificationDotColor));
+        mDotColor = Themes.getAttrColor(context, R.attr.notificationDotColor);
+        mDotParams.setDotColor(mDotColor);
 
         if (mDisplay == DISPLAY_ALL_APPS) {
             mDotRenderer = mActivity.getDeviceProfile().mDotRendererAllApps;
@@ -381,6 +387,7 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
      */
     public void reset() {
         mDotInfo = null;
+        mLastDotCount = 0;
         cancelDotScaleAnim();
         mDotParams.scale = 0f;
         mForceHideDot = false;
@@ -901,7 +908,15 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
             final int scrollX = getScrollX();
             final int scrollY = getScrollY();
             canvas.translate(scrollX, scrollY);
-            mDotRenderer.draw(canvas, mDotParams);
+            if (mShowBadgeCount && (mDotInfo != null || mLastDotCount > 0)) {
+                if (mBadgeCounter == null) {
+                    mBadgeCounter = new NotificationBadgeCounter();
+                }
+                mBadgeCounter.draw(canvas, mDotParams, mDotColor,
+                        mDotInfo != null ? mDotInfo.getNotificationCount() : mLastDotCount);
+            } else {
+                mDotRenderer.draw(canvas, mDotParams);
+            }
             canvas.translate(-scrollX, -scrollY);
         }
     }
@@ -1327,6 +1342,12 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
             boolean wasDotted = mDotInfo != null;
             mDotInfo = mActivity.getDotInfoForItem(itemInfo);
             boolean isDotted = mDotInfo != null;
+            if (isDotted) {
+                mShowBadgeCount = LauncherPrefsExt.NOTIFICATION_BADGE_COUNT.get(getContext());
+                mLastDotCount = mDotInfo.getNotificationCount();
+            } else if (!animate || !isShown()) {
+                mLastDotCount = 0;
+            }
             float newDotScale = isDotted ? 1f : 0;
             if (wasDotted || isDotted) {
                 // Animate when a dot is first added or when it is removed.

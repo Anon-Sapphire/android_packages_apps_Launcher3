@@ -53,4 +53,6 @@
 
 <!-- Workspace grid visualization parameters -->
     <dimen name="grid_visualization_horizontal_cell_spacing">6dp</dimen>
+
+    <item name="workspace_page_back_spring_stiffness" format="float" type="dimen">80.0</item>
 </resources>

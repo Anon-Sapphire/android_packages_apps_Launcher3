@@ -643,4 +643,24 @@
     <!-- App Title Pill -->
     <dimen name="app_title_pill_horizontal_padding">4dp</dimen>
     <dimen name="app_title_pill_round_rect_padding">2dp</dimen>
+
+    <!-- Spring of the home page that was pulled past the edge -->
+    <item name="workspace_page_back_spring_stiffness" format="float" type="dimen">100.0</item>
+    <item name="workspace_page_back_spring_stiffness_fold" format="float" type="dimen">90.0</item>
+
+    <!-- Last wallpapers in the home screen menu -->
+    <dimen name="wallpaper_carousel_max_width">360dp</dimen>
+    <dimen name="wallpaper_carousel_height">96dp</dimen>
+    <dimen name="wallpaper_carousel_horizontal_padding">12dp</dimen>
+    <dimen name="wallpaper_carousel_chip_height">72dp</dimen>
+    <dimen name="wallpaper_carousel_selected_width">140dp</dimen>
+    <dimen name="wallpaper_carousel_selected_radius">24dp</dimen>
+    <dimen name="wallpaper_carousel_pill_width">60dp</dimen>
+    <dimen name="wallpaper_carousel_item_gap">10dp</dimen>
+    <dimen name="wallpaper_carousel_check_size">27dp</dimen>
+
+    <!-- Memory text below the buttons of Recents -->
+    <dimen name="recents_meminfo_width">260dp</dimen>
+    <dimen name="recents_meminfo_height">17sp</dimen>
+    <dimen name="recents_meminfo_top_margin">4dp</dimen>
 </resources>

@@ -22,6 +22,9 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.android.launcher3.BubbleTextView;
+import com.android.launcher3.LauncherPrefChangeListener;
+import com.android.launcher3.LauncherPrefs;
+import com.android.launcher3.LauncherPrefsExt;
 import com.android.launcher3.allapps.AllAppsStore;
 import com.android.launcher3.dagger.ActivityContextSingleton;
 import com.android.launcher3.dot.DotInfo;
@@ -69,6 +72,13 @@ public class PopupDataProvider {
 
         mContext.closeOnDestroy(mNotificationRepo.getUpdateStream().forEach(
                 Executors.MAIN_EXECUTOR, this::updateNotificationDots));
+
+        LauncherPrefs prefs = LauncherPrefs.get(mContext.asContext());
+        LauncherPrefChangeListener badgeCountListener =
+                key -> Executors.MAIN_EXECUTOR.execute(() -> updateNotificationDots(k -> true));
+        prefs.addListener(badgeCountListener, LauncherPrefsExt.NOTIFICATION_BADGE_COUNT);
+        mContext.closeOnDestroy(() -> prefs.removeListener(
+                badgeCountListener, LauncherPrefsExt.NOTIFICATION_BADGE_COUNT));
     }
 
     private Unit updateNotificationDots(Predicate<PackageUserKey> updatedDots) {

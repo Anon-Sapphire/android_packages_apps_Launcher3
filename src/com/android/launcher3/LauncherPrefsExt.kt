@@ -162,6 +162,17 @@ object LauncherPrefsExt {
     /** Style for swiping between home pages, see WorkspacePageTransition. */
     @JvmField val WORKSPACE_PAGE_TRANSITION =
         backedUpItem("pref_workspace_page_transition", "slide", EncryptionType.SECURE_SETTINGS)
+    /** The first and last home page follow the finger past the edge, see WorkspacePageEdgeEffect. */
+    @JvmField val WORKSPACE_RUBBER_OVERSCROLL =
+        backedUpItem("pref_workspace_rubber_overscroll", false, EncryptionType.SECURE_SETTINGS)
+    /** Number of notifications in place of the plain dot, see NotificationBadgeCounter. */
+    @JvmField val NOTIFICATION_BADGE_COUNT =
+        backedUpItem("pref_notification_badge_count", false, EncryptionType.SECURE_SETTINGS)
+    /** The last wallpapers in the home screen menu, see WallpaperCarouselView. */
+    @JvmField val WALLPAPER_CAROUSEL =
+        backedUpItem("pref_wallpaper_carousel", false, EncryptionType.SECURE_SETTINGS)
+    @JvmField val WALLPAPER_CAROUSEL_LOCKSCREEN =
+        backedUpItem("pref_wallpaper_carousel_lockscreen", true, EncryptionType.SECURE_SETTINGS)
     /** An app that closes into its icon pushes the icons around it, see IconLandingImpact. */
     @JvmField val ICON_LANDING_IMPACT =
         backedUpItem("pref_icon_landing_impact", false, EncryptionType.SECURE_SETTINGS)
@@ -413,6 +424,9 @@ object LauncherPrefsExt {
             true,
             EncryptionType.SECURE_SETTINGS,
         )
+    /** Free memory below the buttons, see MemInfoView. */
+    @JvmField val RECENTS_MEMINFO =
+        backedUpItem("pref_recents_meminfo", false, EncryptionType.SECURE_SETTINGS)
     const val RECENTS_OVERVIEW_SCRIM_DEFAULT_OPACITY = 70
     @JvmField val RECENTS_OVERVIEW_SCRIM_OPACITY =
         backedUpItem(
@@ -456,6 +470,10 @@ object LauncherPrefsExt {
         HOTSEAT_HOME_ROW,
         WORKSPACE_DOUBLE_TAP_ACTION,
         WORKSPACE_PAGE_TRANSITION,
+        WORKSPACE_RUBBER_OVERSCROLL,
+        NOTIFICATION_BADGE_COUNT,
+        WALLPAPER_CAROUSEL,
+        WALLPAPER_CAROUSEL_LOCKSCREEN,
         ICON_LANDING_IMPACT,
         ICON_PACK_PACKAGE,
         THEMED_ICONS_ENABLED,
@@ -508,6 +526,7 @@ object LauncherPrefsExt {
         SLEEP_GESTURE,
         RECENTS_SHOW_LOCK_BUTTON,
         RECENTS_SHOW_FREEFORM_BUTTON,
+        RECENTS_MEMINFO,
         RECENTS_OVERVIEW_SCRIM_OPACITY,
     )
     @JvmStatic

@@ -70,7 +70,11 @@ final class WorkspacePageTransition {
         }
     }
 
-    void apply() {
+    /**
+     * @param edgeTranslation how far the first page (above 0) or the last one (below 0) is pulled
+     *                        away from its edge
+     */
+    void apply(float edgeTranslation) {
         int pageCount = mWorkspace.getPageCount();
         int panelCount = mWorkspace.getPanelCount();
         int scrollX = mWorkspace.getScrollX();
@@ -135,6 +139,15 @@ final class WorkspacePageTransition {
                     rotation = 16.7f * progress;
                     translation = getTiltTranslation(rotation, width, firstPage.getHeight());
                     break;
+            }
+            int pageScroll = mWorkspace.getScrollForPage(group);
+            if ((edgeTranslation > 0f && pageScroll == mWorkspace.mMinScroll)
+                    || (edgeTranslation < 0f && pageScroll == mWorkspace.mMaxScroll)) {
+                translation = edgeTranslation;
+                scale = 1f;
+                alpha = 1f;
+                rotation = 0f;
+                pivot = (left + right) / 2f;
             }
             for (int i = group; i < end; i++) {
                 View page = mWorkspace.getPageAt(i);

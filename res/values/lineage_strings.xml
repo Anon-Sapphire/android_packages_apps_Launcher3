@@ -91,6 +91,19 @@
     <string name="home_widgets_unlimited_size_summary">Allow widgets to use the full home screen grid while resizing</string>
     <string name="home_widgets_force_resize_title">Force widget resizing</string>
     <string name="home_widgets_force_resize_summary">Show resize controls even for widgets that do not advertise resizing</string>
+    <string name="rubber_overscroll_title">Rubber edge</string>
+    <string name="rubber_overscroll_summary">The first and last home page stretch with your finger and spring back</string>
+    <string name="notification_badge_count_title">Notification count</string>
+    <string name="notification_badge_count_summary">Show unread counts on notification dots</string>
+    <string name="wallpaper_carousel_title">Wallpaper carousel</string>
+    <string name="wallpaper_carousel_summary">Quickly switch wallpapers from the long-press menu</string>
+    <string name="wallpaper_carousel_lockscreen_title">Apply to lock screen</string>
+    <string name="wallpaper_carousel_lockscreen_summary">The wallpaper carousel also sets the lock screen wallpaper</string>
+    <string name="wallpaper_carousel_item">Wallpaper %1$d</string>
+    <string name="recents_meminfo_title">Memory info</string>
+    <string name="recents_meminfo_summary">Show free memory below the Recents buttons</string>
+    <!-- Free memory with its unit, then the memory that is built in -->
+    <string name="recents_meminfo_text">%1$s available | %2$d GB</string>
     <string name="icon_landing_impact_title">Icon landing impact</string>
     <string name="icon_landing_impact_summary">Squash the app icon and push nearby icons when an app closes to the home screen</string>
     <string name="home_page_transition_title">Page swipe style</string>

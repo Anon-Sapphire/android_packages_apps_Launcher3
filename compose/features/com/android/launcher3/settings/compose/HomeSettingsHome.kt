@@ -71,9 +71,30 @@ internal fun HomeScreen(
         }
         item {
             BooleanPreference(
+                item = LauncherPrefsExt.WORKSPACE_RUBBER_OVERSCROLL,
+                titleRes = R.string.rubber_overscroll_title,
+                summaryRes = R.string.rubber_overscroll_summary,
+            )
+        }
+        item {
+            BooleanPreference(
                 item = LauncherPrefsExt.ICON_LANDING_IMPACT,
                 titleRes = R.string.icon_landing_impact_title,
                 summaryRes = R.string.icon_landing_impact_summary,
+            )
+        }
+        item {
+            BooleanPreference(
+                item = LauncherPrefsExt.WALLPAPER_CAROUSEL,
+                titleRes = R.string.wallpaper_carousel_title,
+                summaryRes = R.string.wallpaper_carousel_summary,
+            )
+        }
+        item {
+            BooleanPreference(
+                item = LauncherPrefsExt.WALLPAPER_CAROUSEL_LOCKSCREEN,
+                titleRes = R.string.wallpaper_carousel_lockscreen_title,
+                summaryRes = R.string.wallpaper_carousel_lockscreen_summary,
             )
         }
         item {

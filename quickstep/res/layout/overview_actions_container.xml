@@ -105,6 +105,19 @@
             android:minHeight="0dp"
             android:text="@string/recents_clear_all" />
 
+        <com.android.quickstep.views.MemInfoView
+            android:id="@+id/action_meminfo"
+            android:layout_width="@dimen/recents_meminfo_width"
+            android:layout_height="@dimen/recents_meminfo_height"
+            android:layout_marginTop="@dimen/recents_meminfo_top_margin"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:singleLine="true"
+            android:textColor="@color/overview_button"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
     </LinearLayout>
 
     <!-- Currently, the only "group action button" is this save app pair button. If more are added,

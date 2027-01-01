@@ -38,6 +38,13 @@ internal fun OverviewScreen() {
                 summaryRes = R.string.home_recents_freeform_button_summary,
             )
         }
+        item {
+            BooleanPreference(
+                item = LauncherPrefsExt.RECENTS_MEMINFO,
+                titleRes = R.string.recents_meminfo_title,
+                summaryRes = R.string.recents_meminfo_summary,
+            )
+        }
     }
     PreferenceGroup(title = stringResource(R.string.home_settings_overview_appearance_category)) {
         item {

@@ -23,9 +23,13 @@ import android.app.WallpaperManager.OnColorsChangedListener
 import android.content.Context
 import androidx.annotation.MainThread
 import androidx.annotation.VisibleForTesting
+import com.android.launcher3.LauncherPrefChangeListener
+import com.android.launcher3.LauncherPrefs
+import com.android.launcher3.LauncherPrefsExt
 import com.android.launcher3.dagger.ApplicationContext
 import com.android.launcher3.dagger.LauncherAppComponent
 import com.android.launcher3.dagger.LauncherAppSingleton
+import com.android.launcher3.popup.WallpaperHistory
 import com.android.launcher3.util.Executors.MAIN_EXECUTOR
 import com.android.launcher3.util.Executors.UI_HELPER_EXECUTOR
 import javax.inject.Inject
@@ -46,6 +50,10 @@ constructor(@ApplicationContext private val context: Context, tracker: DaggerSin
 
     private val onColorHintsChangedListeners = mutableListOf<OnColorHintListener>()
 
+    private val carouselListener = LauncherPrefChangeListener {
+        WallpaperHistory.recordAsync(context)
+    }
+
     init {
         hints = wallpaperManager.getWallpaperColors(FLAG_SYSTEM)?.colorHints ?: 0
         val onColorsChangedListener = OnColorsChangedListener { colors, which ->
@@ -56,10 +64,15 @@ constructor(@ApplicationContext private val context: Context, tracker: DaggerSin
                 onColorsChangedListener,
                 MAIN_EXECUTOR.handler,
             )
+            LauncherPrefs.get(context)
+                .addListener(carouselListener, LauncherPrefsExt.WALLPAPER_CAROUSEL)
+            WallpaperHistory.recordAsync(context)
         }
         tracker.addCloseable {
             UI_HELPER_EXECUTOR.execute {
                 wallpaperManager.removeOnColorsChangedListener(onColorsChangedListener)
+                LauncherPrefs.get(context)
+                    .removeListener(carouselListener, LauncherPrefsExt.WALLPAPER_CAROUSEL)
             }
         }
     }
@@ -67,6 +80,7 @@ constructor(@ApplicationContext private val context: Context, tracker: DaggerSin
     @MainThread
     private fun onColorsChanged(colors: WallpaperColors?, which: Int) {
         if ((which and FLAG_SYSTEM) != 0) {
+            WallpaperHistory.recordAsync(context)
             val newHints = colors?.colorHints ?: 0
             if (newHints != hints) {
                 hints = newHints

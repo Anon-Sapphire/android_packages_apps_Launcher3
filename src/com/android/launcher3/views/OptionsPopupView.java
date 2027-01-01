@@ -42,12 +42,16 @@ import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 
 import com.android.launcher3.Launcher;
+import com.android.launcher3.LauncherPrefsExt;
 import com.android.launcher3.LauncherSettings;
 import com.android.launcher3.R;
 import com.android.launcher3.Utilities;
+import com.android.launcher3.deviceprofile.DeviceProperties;
 import com.android.launcher3.logging.StatsLogManager.EventEnum;
 import com.android.launcher3.model.data.WorkspaceItemInfo;
 import com.android.launcher3.popup.ArrowPopup;
+import com.android.launcher3.popup.WallpaperCarouselView;
+import com.android.launcher3.popup.WallpaperHistory;
 import com.android.launcher3.shortcuts.DeepShortcutView;
 import com.android.launcher3.testing.TestLogging;
 import com.android.launcher3.testing.shared.TestProtocol;
@@ -167,7 +171,32 @@ public class OptionsPopupView<T extends Context & ActivityContext> extends Arrow
             RectF targetRect,
             List<OptionItem> items,
             boolean shouldAddArrow) {
-        return show(activityContext, targetRect, items, shouldAddArrow, 0 /* width */);
+        return show(activityContext, targetRect, items, shouldAddArrow, 0 /* width */,
+                null /* wallpapers */);
+    }
+
+    /** The menu of an empty space on the home screen, with the last wallpapers on top. */
+    public static void showHomeMenu(Launcher launcher, RectF targetRect) {
+        WallpaperHistory.State wallpapers = null;
+        if (LauncherPrefsExt.WALLPAPER_CAROUSEL.get(launcher)) {
+            wallpapers = WallpaperHistory.getState(launcher);
+            if (wallpapers.entries.isEmpty()) {
+                wallpapers = null;
+            }
+        }
+        show(launcher, targetRect, getOptions(launcher), false /* shouldAddArrow */,
+                wallpapers == null ? 0 : getCarouselWidth(launcher), wallpapers);
+    }
+
+    private static int getCarouselWidth(Launcher launcher) {
+        DeviceProperties device = launcher.getDeviceProfile().getDeviceProperties();
+        Rect insets = launcher.getDragLayer().getInsets();
+        int available = Math.max(1, device.getWidthPx() - insets.left - insets.right);
+        int min = launcher.getResources().getDimensionPixelSize(R.dimen.bg_popup_item_width);
+        int max = launcher.getResources().getDimensionPixelSize(
+                R.dimen.wallpaper_carousel_max_width);
+        int width = (int) (available * (device.isPhone() ? 0.8f : 0.5f));
+        return Math.min(available, Math.max(min, Math.min(max, width)));
     }
 
     @Nullable
@@ -176,7 +205,8 @@ public class OptionsPopupView<T extends Context & ActivityContext> extends Arrow
             RectF targetRect,
             List<OptionItem> items,
             boolean shouldAddArrow,
-            int width) {
+            int width,
+            @Nullable WallpaperHistory.State wallpapers) {
         if (activityContext == null) {
             return null;
         }
@@ -184,6 +214,14 @@ public class OptionsPopupView<T extends Context & ActivityContext> extends Arrow
                 .inflate(R.layout.longpress_options_menu, activityContext.getDragLayer(), false);
         popup.mTargetRect = targetRect;
         popup.setShouldAddArrow(shouldAddArrow);
+
+        if (wallpapers != null) {
+            WallpaperCarouselView carousel = new WallpaperCarouselView(popup.getContext(),
+                    wallpapers, popup.mColors[0], popup.mOutlineRadius);
+            carousel.setElevation(popup.mElevation);
+            popup.addView(carousel, new LayoutParams(width, popup.getResources()
+                    .getDimensionPixelSize(R.dimen.wallpaper_carousel_height)));
+        }
 
         for (OptionItem item : items) {
             DeepShortcutView view = popup.inflateAndAdd(R.layout.system_shortcut, popup);

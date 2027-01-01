@@ -87,6 +87,7 @@ import android.graphics.Point;
 import android.graphics.PointF;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.os.IBinder;
@@ -2625,12 +2626,12 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
 
     // ---- ColorOS app animations (ported from Lunaris) ----
     // ---- ColorOS app animations, ported from Lunaris AOSP (redducc, Ghosuto, Saikiran) ----
-    private static void cosOpenRect(RectF icon, float dx, float dy, Rect target, float t,
-            RectF out) {
-        out.set(Utilities.mapRange(t, icon.left + dx, target.left),
-                Utilities.mapRange(t, icon.top + dy, target.top),
-                Utilities.mapRange(t, icon.right + dx, target.right),
-                Utilities.mapRange(t, icon.bottom + dy, target.bottom));
+    private static void cosOpenRect(RectF icon, float dx, float dy, Rect target, float tx,
+            float ty, RectF out) {
+        out.set(Utilities.mapRange(tx, icon.left + dx, target.left),
+                Utilities.mapRange(ty, icon.top + dy, target.top),
+                Utilities.mapRange(tx, icon.right + dx, target.right),
+                Utilities.mapRange(ty, icon.bottom + dy, target.bottom));
     }
 
     private float cosOpenRadius(RectF icon, float t) {
@@ -2648,12 +2649,14 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
         // before our internal listeners.
         mLauncher.getStateManager().setCurrentAnimation(anim);
 
+        final boolean springOpen = CosAppAnimation.isSpringOpenEnabled(mLauncher);
         Animator windowAnimator = getCosOpeningWindowAnimators(
-                v, appTargets, wallpaperTargets, nonAppTargets, launcherClosing);
+                v, appTargets, wallpaperTargets, nonAppTargets, launcherClosing, springOpen);
         anim.play(windowAnimator);
         if (launcherClosing) {
             Pair<AnimatorSet, Runnable> launcherContentAnimator =
-                    getCosLauncherContentAnimator(true /* isAppOpening */, 0, false);
+                    getCosLauncherContentAnimator(true /* isAppOpening */, 0, false,
+                            springOpen);
             anim.play(launcherContentAnimator.first);
             anim.addListener(new AnimatorListenerAdapter() {
                 @Override
@@ -2683,6 +2686,12 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
 
     private Pair<AnimatorSet, Runnable> getCosLauncherContentAnimator(boolean isAppOpening,
             int startDelay, boolean skipAllAppsScale) {
+        return getCosLauncherContentAnimator(isAppOpening, startDelay, skipAllAppsScale,
+                false /* springOpen */);
+    }
+
+    private Pair<AnimatorSet, Runnable> getCosLauncherContentAnimator(boolean isAppOpening,
+            int startDelay, boolean skipAllAppsScale, boolean springOpen) {
         AnimatorSet launcherAnimator = new AnimatorSet();
         Runnable endListener;
 
@@ -2757,9 +2766,13 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
             }
 
             final float pushbackScale = isAppOpening
-                    ? (mCosAppAnimations ? CosAppAnimation.HOME_SCALE : scales[1]) : 1f;
+                    ? (springOpen ? CosAppAnimation.SPRING_HOME_SCALE
+                            : mCosAppAnimations ? CosAppAnimation.HOME_SCALE : scales[1]) : 1f;
             final float pushbackAlpha = isAppOpening
-                    ? (mCosAppAnimations ? 0f : 1f) : 1f;
+                    ? (springOpen ? CosAppAnimation.SPRING_HOME_ALPHA
+                            : mCosAppAnimations ? 0f : 1f) : 1f;
+            final Interpolator homeInterpolator = springOpen
+                    ? CosAppAnimation.SPRING_OPEN_HOME : CosAppAnimation.OPEN;
 
             viewsToAnimate.forEach(view -> {
                 if (mCosAppAnimations) {
@@ -2778,13 +2791,13 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
                                 ? CosAppAnimation.LAUNCH_DURATION
                                 : CosAppAnimation.LAUNCH_DURATION);
                 scaleAnim.setInterpolator(mCosAppAnimations
-                        ? CosAppAnimation.OPEN : DECELERATE_1_5);
+                        ? homeInterpolator : DECELERATE_1_5);
                 launcherAnimator.play(scaleAnim);
 
                 if (mCosAppAnimations) {
                     ObjectAnimator alphaAnim = ObjectAnimator.ofFloat(view, View.ALPHA, alpha)
                             .setDuration(CosAppAnimation.LAUNCH_DURATION);
-                    alphaAnim.setInterpolator(CosAppAnimation.OPEN);
+                    alphaAnim.setInterpolator(homeInterpolator);
                     launcherAnimator.play(alphaAnim);
                 }
             });
@@ -2798,7 +2811,26 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
                 Animations.Companion.setOngoingAnimation(view, launcherAnimator);
             });
 
+            // Drawn by the launcher itself, so the dim costs no extra surface. With app launch
+            // blur on, the blur scrim darkens the home screen already.
+            final boolean blurScrim = LauncherPrefsExt.LAUNCHER_BLUR_ENABLED.get(mLauncher)
+                    && cosIsAppLaunchBlurEnabled();
+            final ColorDrawable dim = isAppOpening && springOpen && !blurScrim
+                    ? new ColorDrawable(Color.BLACK) : null;
+            if (dim != null) {
+                dim.setAlpha(0);
+                dim.setBounds(0, 0, mDragLayer.getWidth(), mDragLayer.getHeight());
+                mDragLayer.getOverlay().add(dim);
+                ValueAnimator dimAnim = ValueAnimator.ofFloat(0f, CosAppAnimation.SPRING_HOME_DIM)
+                        .setDuration(CosAppAnimation.LAUNCH_DURATION);
+                dimAnim.setInterpolator(homeInterpolator);
+                dimAnim.addUpdateListener(animation -> dim.setAlpha(Utilities.boundToRange(
+                        Math.round(255 * (float) animation.getAnimatedValue()), 0, 255)));
+                launcherAnimator.play(dimAnim);
+            }
+
             endListener = () -> {
+                if (dim != null) mDragLayer.getOverlay().remove(dim);
                 viewsToAnimate.forEach(view -> {
                     SCALE_PROPERTY.set(view, 1f);
                     view.setAlpha(1f);
@@ -2826,7 +2858,7 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
             RemoteAnimationTarget[] appTargets,
             RemoteAnimationTarget[] wallpaperTargets,
             RemoteAnimationTarget[] nonAppTargets,
-            boolean launcherClosing) {
+            boolean launcherClosing, boolean springOpen) {
         final long launchDuration = CosAppAnimation.LAUNCH_DURATION;
         RemoteAnimationTargets openingTargets = new RemoteAnimationTargets(appTargets,
                 wallpaperTargets, nonAppTargets, MODE_OPENING);
@@ -2963,7 +2995,9 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
             FloatProp mIconScaleToFitScreen = new FloatProp(prop.initialAppIconScale,
                     prop.finalAppIconScale, mCosOpeningInterpolator);
             FloatProp mIconAlpha = new FloatProp(prop.iconAlphaStart, 0f,
-                    clampToDuration(LINEAR, 0, CosAppAnimation.ICON_FADE_DURATION, launchDuration));
+                    clampToDuration(LINEAR, 0, springOpen
+                            ? CosAppAnimation.SPRING_ICON_FADE_DURATION
+                            : CosAppAnimation.ICON_FADE_DURATION, launchDuration));
 
             FloatProp mWindowRadius = new FloatProp(initialWindowRadius,
                     getWindowCornerRadius(mLauncher),
@@ -2991,7 +3025,10 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
                     CosAppAnimation.OPEN);
             FloatProp mBlurScrimAlpha = new FloatProp(0f, scrimAlpha,
                     CosAppAnimation.OPEN);
-            FloatProp mCosProgress = new FloatProp(0f, 1f, mCosOpeningInterpolator);
+            FloatProp mCosProgressX = new FloatProp(0f, 1f, springOpen
+                    ? CosAppAnimation.SPRING_OPEN_X : mCosOpeningInterpolator);
+            FloatProp mCosProgressY = new FloatProp(0f, 1f, springOpen
+                    ? CosAppAnimation.SPRING_OPEN_Y : mCosOpeningInterpolator);
 
             int mLastBlurRadius = -1;
 
@@ -3073,7 +3110,8 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
                 if (rotationChange == 0 && !launcherIconBounds.isEmpty()
                         && !windowTargetBounds.isEmpty()) {
                     cosOpenRect(launcherIconBounds, dragLayerBounds[0], dragLayerBounds[1],
-                            windowTargetBounds, mCosProgress.value, tmpRectF);
+                            windowTargetBounds, mCosProgressX.value, mCosProgressY.value,
+                            tmpRectF);
                     scale = Math.max(tmpRectF.width() / windowTargetBounds.width(),
                             tmpRectF.height() / windowTargetBounds.height());
                     crop.set(windowTargetBounds.left, windowTargetBounds.top,
@@ -3083,7 +3121,8 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
                                     Math.round(tmpRectF.height() / scale)));
                     windowTransX0 = tmpRectF.left - crop.left * scale;
                     windowTransY0 = tmpRectF.top - crop.top * scale;
-                    iconRadius = cosOpenRadius(launcherIconBounds, mCosProgress.value);
+                    iconRadius = cosOpenRadius(launcherIconBounds,
+                            Math.min(1f, mCosProgressY.value));
                     windowRadius = iconRadius / scale;
                     floatingIconBounds.set(tmpRectF);
                     floatingIconBounds.offset(-dragLayerBounds[0], -dragLayerBounds[1]);

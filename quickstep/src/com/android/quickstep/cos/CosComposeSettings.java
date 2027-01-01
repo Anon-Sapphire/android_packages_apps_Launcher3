@@ -42,6 +42,7 @@ public final class CosComposeSettings {
     private static Method sSwitch;
     private static boolean sBroken;
     private static MutableState sApp;
+    private static MutableState sSpring;
     private static MutableState sUnlock;
     private static MutableState sOrigin;
     private static MutableState sDock;
@@ -70,6 +71,8 @@ public final class CosComposeSettings {
                         Object.class, SnapshotMutationPolicy.class, int.class, Object.class);
                 sApp = (MutableState) state.invoke(null,
                         CosSettings.appAnimations(context), null, 2, null);
+                sSpring = (MutableState) state.invoke(null,
+                        CosSettings.springOpen(context), null, 2, null);
                 sUnlock = (MutableState) state.invoke(null,
                         CosSettings.unlockAnimation(), null, 2, null);
                 sOrigin = (MutableState) state.invoke(null,
@@ -86,6 +89,9 @@ public final class CosComposeSettings {
                     sApp, value -> {
                         CosSettings.setAppAnimations(context, value);
                     });
+            row(composer, "Spring app opening",
+                    "Apps grow out of their icon with a soft spring. Needs ColorOS app animations.",
+                    sSpring, value -> CosSettings.setSpringOpen(context, value));
             row(composer, "ColorOS unlock animation",
                     "Home screen reveal after unlocking",
                     sUnlock, value -> CosSettings.setUnlockAnimation(context, value));

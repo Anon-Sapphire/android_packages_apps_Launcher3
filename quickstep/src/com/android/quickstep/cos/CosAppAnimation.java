@@ -26,6 +26,15 @@ public final class CosAppAnimation {
     public static final Interpolator WALLPAPER_OPEN = spring(196f, 1f, WALLPAPER_OPEN_DURATION);
     public static final Interpolator WALLPAPER_CLOSE = spring(49f, 1f, WALLPAPER_CLOSE_DURATION);
 
+    // AxionOS spring opening: the width leads the height a little, both land softly.
+    public static final long SPRING_ICON_FADE_DURATION = 85;
+    public static final float SPRING_HOME_SCALE = 0.92f;
+    public static final float SPRING_HOME_ALPHA = 0.45f;
+    public static final float SPRING_HOME_DIM = 0.34f;
+    public static final Interpolator SPRING_OPEN_X = spring(330f, 0.86f, LAUNCH_DURATION);
+    public static final Interpolator SPRING_OPEN_Y = spring(250f, 0.84f, LAUNCH_DURATION);
+    public static final Interpolator SPRING_OPEN_HOME = spring(290f, 0.9f, LAUNCH_DURATION);
+
     private CosAppAnimation() { }
 
     /**
@@ -34,6 +43,11 @@ public final class CosAppAnimation {
      */
     public static boolean isEnabled(Context context) {
         return CosSettings.appAnimations(context);
+    }
+
+    /** Whether apps open with the AxionOS spring instead of the ColorOS curve. */
+    public static boolean isSpringOpenEnabled(Context context) {
+        return CosSettings.springOpen(context);
     }
 
     /** Use the framework Luminous spring solver, normalized to Pengu's measured duration. */

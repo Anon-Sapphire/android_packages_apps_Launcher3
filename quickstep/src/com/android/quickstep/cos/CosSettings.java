@@ -29,6 +29,7 @@ import com.android.axion.preference.AxSwitchPreference;
 public final class CosSettings {
 
     public static final String KEY_APP = "pref_cos_app_animations";
+    public static final String KEY_SPRING_OPEN = "pref_spring_app_open";
     public static final String KEY_UNLOCK = "pref_cos_unlock_animation";
     public static final String KEY_UNLOCK_ORIGIN = "pref_unlock_origin_style";
     public static final String KEY_DOCK = "pref_dock_background";
@@ -137,6 +138,16 @@ public final class CosSettings {
                 () -> Process.killProcess(Process.myPid()), 400);
     }
 
+    /** Whether apps open with a spring, on top of the ColorOS animations (default on). */
+    public static boolean springOpen(Context context) {
+        return prefs(context).getBoolean(KEY_SPRING_OPEN, true);
+    }
+
+    /** Saves the spring opening switch; the next app launch uses it. */
+    public static void setSpringOpen(Context context, boolean on) {
+        prefs(context).edit().putBoolean(KEY_SPRING_OPEN, on).commit();
+    }
+
     /** Saves the unlock animation switch (read on every unlock). */
     public static void setUnlockAnimation(Context context, boolean on) {
         prefs(context).edit().putBoolean(KEY_UNLOCK, on).commit();
@@ -154,6 +165,9 @@ public final class CosSettings {
         add(home, context, KEY_APP, "ColorOS app animations",
                 "Open, close, back and home motion from ColorOS. The home screen restarts.",
                 appAnimations(context), true);
+        add(home, context, KEY_SPRING_OPEN, "Spring app opening",
+                "Apps grow out of their icon with a soft spring. Needs ColorOS app animations.",
+                springOpen(context), false);
         add(home, context, KEY_UNLOCK, "ColorOS unlock animation",
                 "Home screen reveal after unlocking",
                 unlockAnimation(), false);
@@ -186,6 +200,8 @@ public final class CosSettings {
                 setDockBackground(context, (Boolean) value);
             } else if (KEY_PRESS.equals(key)) {
                 setIconPressFeedback(context, (Boolean) value);
+            } else if (KEY_SPRING_OPEN.equals(key)) {
+                setSpringOpen(context, (Boolean) value);
             } else if (KEY_UNLOCK_ORIGIN.equals(key)) {
                 setUnlockOriginStyle(context, (Boolean) value);
             } else if (restart) {

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sheet for editing a widget stack -->
+    <color name="widget_stack_sheet_bg">@android:color/system_neutral1_900</color>
+    <color name="widget_stack_sheet_handle">@android:color/system_neutral2_600</color>
+    <color name="widget_stack_sheet_row_bg">@android:color/system_neutral2_800</color>
+    <color name="widget_stack_sheet_row_active_bg">@android:color/system_accent2_700</color>
+    <color name="widget_stack_sheet_text_primary">@android:color/system_neutral1_50</color>
+    <color name="widget_stack_sheet_text_secondary">@android:color/system_neutral2_200</color>
+    <color name="widget_stack_sheet_accent">@android:color/system_accent1_200</color>
+    <color name="widget_stack_sheet_accent_text">@android:color/system_accent1_900</color>
+</resources>

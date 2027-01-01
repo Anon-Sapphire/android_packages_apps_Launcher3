@@ -250,6 +250,11 @@ public class PendingAppWidgetHostView extends LauncherAppWidgetHostView
             return;
         }
         if (mActivityContext instanceof Launcher launcher) {
+            if (getParent() instanceof WidgetStackView) {
+                // The stack replaces this view with the new one.
+                launcher.bindAppWidget(info);
+                return;
+            }
             // Remove and rebind the current widget (which was inflated in the wrong
             // orientation), but don't delete it from the database
             launcher.removeItem(this, info, false  /* deleteFromDb */,

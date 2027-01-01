@@ -64,6 +64,7 @@ import com.android.launcher3.views.OptionsPopupView;
 import com.android.launcher3.views.OptionsPopupView.OptionItem;
 import com.android.launcher3.widget.LauncherAppWidgetHostView;
 import com.android.launcher3.widget.PendingAddWidgetInfo;
+import com.android.launcher3.widget.WidgetStackView;
 import com.android.launcher3.widget.util.WidgetSizeHandler;
 
 import java.util.ArrayList;
@@ -185,6 +186,9 @@ public class LauncherAccessibilityDelegate extends BaseAccessibilityDelegate<Lau
     protected boolean performAction(final View host, final ItemInfo item, int action,
             boolean fromKeyboard) {
         if (action == ACTION_LONG_CLICK) {
+            if (host instanceof WidgetStackView) {
+                return mContext.getPopupControllerForHomeScreenItems().show(host) != null;
+            }
             PreDragCondition dragCondition = null;
             // Long press should be consumed for workspace items, and it should invoke the
             // Shortcuts / Notifications / Actions pop-up menu, and not start a drag as the

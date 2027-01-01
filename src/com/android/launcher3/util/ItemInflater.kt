@@ -35,12 +35,14 @@ import com.android.launcher3.model.data.FolderInfo
 import com.android.launcher3.model.data.ItemInfo
 import com.android.launcher3.model.data.ItemViewProvider
 import com.android.launcher3.model.data.LauncherAppWidgetInfo
+import com.android.launcher3.model.data.WidgetStackInfo
 import com.android.launcher3.model.data.WorkspaceItemFactory
 import com.android.launcher3.model.data.WorkspaceItemInfo
 import com.android.launcher3.views.ActivityContext
 import com.android.launcher3.widget.LauncherWidgetHolder
 import com.android.launcher3.widget.PendingAppWidgetHostView
 import com.android.launcher3.widget.WidgetInflater
+import com.android.launcher3.widget.WidgetStackView
 
 /** Utility class to inflate View for a model item */
 class ItemInflater<T>(
@@ -101,6 +103,11 @@ class ItemInflater<T>(
             Favorites.ITEM_TYPE_CUSTOM_APPWIDGET ->
                 inflateAppWidget(item as LauncherAppWidgetInfo, context.modelWriter)
 
+            Favorites.ITEM_TYPE_WIDGET_STACK ->
+                WidgetStackView.inflate(context, parent, item as WidgetStackInfo, this).apply {
+                    onFocusChangeListener = focusListener
+                }
+
             else -> throw RuntimeException("Invalid Item Type")
         }
     }
@@ -131,6 +138,10 @@ class ItemInflater<T>(
         }
         return favorite
     }
+
+    /** Creates the view of a widget that is part of a widget stack. */
+    fun inflateAppWidgetView(item: LauncherAppWidgetInfo): View? =
+        inflateAppWidget(item, context.modelWriter)
 
     private fun inflateAppWidget(item: LauncherAppWidgetInfo, writer: ModelWriter): View? {
         TraceHelper.INSTANCE.beginSection("BIND_WIDGET_id=" + item.appWidgetId)

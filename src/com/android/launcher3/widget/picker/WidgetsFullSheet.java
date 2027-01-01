@@ -59,18 +59,23 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.android.launcher3.BaseActivity;
 import com.android.launcher3.DeviceProfile;
+import com.android.launcher3.PendingAddItemInfo;
 import com.android.launcher3.R;
 import com.android.launcher3.anim.PendingAnimation;
 import com.android.launcher3.compat.AccessibilityManagerCompat;
 import com.android.launcher3.model.WidgetItem;
+import com.android.launcher3.model.data.WidgetStackInfo;
 import com.android.launcher3.pm.UserCache;
 import com.android.launcher3.pm.UserManagerState;
 import com.android.launcher3.views.RecyclerViewFastScroller;
 import com.android.launcher3.views.SpringRelativeLayout;
 import com.android.launcher3.views.StickyHeaderLayout;
 import com.android.launcher3.widget.BaseWidgetSheet;
+import com.android.launcher3.widget.PendingAddWidgetInfo;
 import com.android.launcher3.widget.WidgetCell;
 import com.android.launcher3.widget.model.WidgetsListBaseEntry;
+import com.android.launcher3.widget.model.WidgetsListContentEntry;
+import com.android.launcher3.widget.model.WidgetsListHeaderEntry;
 import com.android.launcher3.widget.picker.model.data.WidgetPickerData;
 import com.android.launcher3.widget.picker.search.SearchModeListener;
 import com.android.launcher3.widget.picker.search.WidgetsSearchBar;
@@ -82,7 +87,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 /**
@@ -147,6 +154,8 @@ public class WidgetsFullSheet extends BaseWidgetSheet
     @Nullable
     PersonalWorkPagedView mViewPager;
     protected boolean mIsInSearchMode;
+    private int mStackTargetSpanX = -1;
+    private int mStackTargetSpanY = -1;
     private boolean mIsNoWidgetsViewNeeded;
     @Px
     protected int mMaxSpanPerRow;
@@ -524,6 +533,9 @@ public class WidgetsFullSheet extends BaseWidgetSheet
             widgets = getWidgetsToDisplay();
         }
 
+        widgets = filterWidgetsForStack(widgets);
+        defaultWidgets = filterWidgetsForStack(defaultWidgets);
+
         AdapterHolder primaryUserAdapterHolder = mAdapters.get(AdapterHolder.PRIMARY);
         primaryUserAdapterHolder.mWidgetsListAdapter.setWidgets(widgets, defaultWidgets);
 
@@ -546,6 +558,67 @@ public class WidgetsFullSheet extends BaseWidgetSheet
             mIsNoWidgetsViewNeeded = isNoWidgetsViewNeeded;
             post(this::onRecommendedWidgetsBound);
         }
+    }
+
+    /**
+     * Lists only the widgets that fit in a stack of the given size, and hands the picked one to
+     * {@code onSelect} instead of adding it to the workspace.
+     */
+    public void setStackTargetFilter(int spanX, int spanY,
+            Consumer<PendingAddItemInfo> onSelect) {
+        mStackTargetSpanX = spanX;
+        mStackTargetSpanY = spanY;
+        setStackSelectCallback(onSelect);
+        mRecommendedWidgetsMap = new HashMap<>();
+        onWidgetsBound();
+        onRecommendedWidgetsBound();
+    }
+
+    @Override
+    protected boolean canSelectWidgetForStack(PendingAddItemInfo info) {
+        if (!(info instanceof PendingAddWidgetInfo pendingWidget)) {
+            return false;
+        }
+        return WidgetStackInfo.canFitInSize(
+                info, mStackTargetSpanX, mStackTargetSpanY, pendingWidget.info);
+    }
+
+    private boolean matchesStackSize(WidgetItem item) {
+        if (item == null || item.widgetInfo == null) {
+            return false;
+        }
+        if (mStackTargetSpanX <= 0 || mStackTargetSpanY <= 0) {
+            return true;
+        }
+        return WidgetStackInfo.canSpanFit(item.spanX, item.spanY,
+                mStackTargetSpanX, mStackTargetSpanY, item.widgetInfo);
+    }
+
+    protected List<WidgetsListBaseEntry> filterWidgetsForStack(
+            List<WidgetsListBaseEntry> originalWidgets) {
+        if (mStackTargetSpanX <= 0 || mStackTargetSpanY <= 0) {
+            return originalWidgets;
+        }
+        List<WidgetsListBaseEntry> filtered = new ArrayList<>();
+        for (WidgetsListBaseEntry entry : originalWidgets) {
+            List<WidgetItem> matchingItems = entry.mWidgets.stream()
+                    .filter(this::matchesStackSize).collect(Collectors.toList());
+            if (matchingItems.isEmpty()) continue;
+            if (entry instanceof WidgetsListContentEntry contentEntry) {
+                filtered.add(new WidgetsListContentEntry(contentEntry.mPkgItem,
+                        contentEntry.mTitleSectionName, matchingItems,
+                        contentEntry.getMaxSpanSize()));
+            } else if (entry instanceof WidgetsListHeaderEntry header) {
+                WidgetsListHeaderEntry filteredHeader = header.isSearchEntry()
+                        ? WidgetsListHeaderEntry.createForSearch(
+                                header.mPkgItem, header.mTitleSectionName, matchingItems)
+                        : WidgetsListHeaderEntry.create(
+                                header.mPkgItem, header.mTitleSectionName, matchingItems);
+                filtered.add(header.isWidgetListShown()
+                        ? filteredHeader.withWidgetListShown() : filteredHeader);
+            }
+        }
+        return filtered;
     }
 
     @Override
@@ -586,7 +659,8 @@ public class WidgetsFullSheet extends BaseWidgetSheet
 
     @Override
     public void onSearchResults(List<WidgetsListBaseEntry> entries) {
-        mAdapters.get(AdapterHolder.SEARCH).mWidgetsListAdapter.setWidgetsOnSearch(entries);
+        mAdapters.get(AdapterHolder.SEARCH).mWidgetsListAdapter.setWidgetsOnSearch(
+                filterWidgetsForStack(entries));
         updateRecyclerViewVisibility(mAdapters.get(AdapterHolder.SEARCH));
     }
 
@@ -633,8 +707,19 @@ public class WidgetsFullSheet extends BaseWidgetSheet
                     mActivityContext.getWidgetPickerDataProvider().get().getRecommendations();
             forceUpdate = true;
         }
+        Map<WidgetRecommendationCategory, List<WidgetItem>> recommendations = mRecommendedWidgetsMap;
+        if (mStackTargetSpanX > 0 && mStackTargetSpanY > 0) {
+            recommendations = new HashMap<>();
+            for (Map.Entry<WidgetRecommendationCategory, List<WidgetItem>> entry
+                    : mRecommendedWidgetsMap.entrySet()) {
+                List<WidgetItem> matching = entry.getValue().stream()
+                        .filter(this::matchesStackSize).collect(Collectors.toList());
+                if (!matching.isEmpty()) recommendations.put(entry.getKey(), matching);
+            }
+            forceUpdate = true;
+        }
         mRecommendedWidgetsCount = mWidgetRecommendationsView.setRecommendations(
-                mRecommendedWidgetsMap,
+                recommendations,
                 mDeviceProfile,
                 /* availableHeight= */ getMaxAvailableHeightForRecommendations(),
                 /* availableWidth= */ mMaxSpanPerRow,
@@ -901,6 +986,10 @@ public class WidgetsFullSheet extends BaseWidgetSheet
             handleClose(false);
             WidgetsFullSheet sheet = show(BaseActivity.fromContext(getContext()), false);
             sheet.restoreRecommendations(mRecommendedWidgets, mRecommendedWidgetsMap);
+            if (mStackSelectCallback != null) {
+                sheet.setStackTargetFilter(
+                        mStackTargetSpanX, mStackTargetSpanY, mStackSelectCallback);
+            }
             sheet.restoreHierarchyState(widgetsState);
             sheet.restoreAdapterStates(mAdapters);
             sheet.restorePreviousAdapterHolderType(getCurrentAdapterHolderType());

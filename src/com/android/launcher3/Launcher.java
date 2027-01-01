@@ -208,6 +208,7 @@ import com.android.launcher3.model.data.ItemInfo;
 import com.android.launcher3.model.data.ItemInfoWithIcon;
 import com.android.launcher3.model.data.LauncherAppWidgetInfo;
 import com.android.launcher3.model.data.PredictedContainerInfo;
+import com.android.launcher3.model.data.WidgetStackInfo;
 import com.android.launcher3.model.data.WorkspaceData;
 import com.android.launcher3.model.data.WorkspaceItemInfo;
 import com.android.launcher3.pageindicators.PaginationArrow;
@@ -261,6 +262,7 @@ import com.android.launcher3.widget.PendingAddWidgetInfo;
 import com.android.launcher3.widget.PendingAppWidgetHostView;
 import com.android.launcher3.widget.WidgetAddFlowHandler;
 import com.android.launcher3.widget.WidgetManagerHelper;
+import com.android.launcher3.widget.WidgetStackView;
 import com.android.launcher3.widget.WidgetVisibilityTracker;
 import com.android.launcher3.widget.custom.CustomWidgetManager;
 import com.android.launcher3.widget.model.WidgetsListBaseEntry;
@@ -1490,6 +1492,25 @@ public class Launcher extends StatefulActivity<LauncherState>
                     itemInfo.getTargetComponent());
         }
 
+        WidgetStackView targetStack = null;
+        if (itemInfo.container >= 0) {
+            // The widget was added to a widget stack.
+            WidgetStackInfo stack = null;
+            if (mWorkspace.getViewByItemId(itemInfo.container) instanceof WidgetStackView view) {
+                targetStack = view;
+                stack = view.getStackInfo();
+            }
+            boolean inStack = stack != null
+                    && targetStack.findWidgetView(appWidgetId) instanceof PendingAppWidgetHostView;
+            if (!inStack && (stack == null || !stack.canAdd(itemInfo, appWidgetInfo))) {
+                // The stack is gone or has been filled while the widget was being configured.
+                if (appWidgetId >= 0) {
+                    getAppWidgetHolder().deleteAppWidgetId(appWidgetId);
+                }
+                return;
+            }
+        }
+
         if (hostView == null && !showPendingWidget) {
             // Perform actual inflation because we're live
             hostView = mAppWidgetHolder.createView(appWidgetId, appWidgetInfo);
@@ -1504,6 +1525,9 @@ public class Launcher extends StatefulActivity<LauncherState>
         launcherInfo.minSpanX = itemInfo.minSpanX;
         launcherInfo.minSpanY = itemInfo.minSpanY;
         launcherInfo.user = appWidgetInfo.getProfile();
+        if (targetStack != null) {
+            launcherInfo.rank = targetStack.getWidgetCount();
+        }
         CellPos presenterPos = getCellPosMapper().mapModelToPresenter(itemInfo);
         if (showPendingWidget) {
             launcherInfo.restoreStatus = LauncherAppWidgetInfo.FLAG_UI_NOT_READY;
@@ -1520,10 +1544,15 @@ public class Launcher extends StatefulActivity<LauncherState>
             // Show resize frame on the newly inflated LauncherAppWidgetHostView.
             LauncherAppWidgetHostView reInflatedHostView =
                     getWorkspace().getWidgetForAppWidgetId(appWidgetId);
-            showWidgetResizeFrame(
-                    reInflatedHostView,
-                    (LauncherAppWidgetInfo) reInflatedHostView.getTag(),
-                    presenterPos);
+            if (reInflatedHostView == null) {
+                return;
+            }
+            if (targetStack == null) {
+                showWidgetResizeFrame(
+                        reInflatedHostView,
+                        (LauncherAppWidgetInfo) reInflatedHostView.getTag(),
+                        presenterPos);
+            }
             // We always update widget size after re-inflating PendingAppWidgetHostView
             WidgetSizeHandler.updateSizeRanges(reInflatedHostView, itemInfo.spanX, itemInfo.spanY);
             return;
@@ -1542,12 +1571,14 @@ public class Launcher extends StatefulActivity<LauncherState>
 
         hostView.setVisibility(View.VISIBLE);
         mItemInflater.prepareAppWidget(hostView, launcherInfo);
-        if (hostView.getParent() == null) {
+        if (targetStack != null) {
+            targetStack.addWidgetView(launcherInfo, hostView);
+        } else if (hostView.getParent() == null) {
             mWorkspace.addInScreen(hostView, launcherInfo);
         }
 
         // Show the widget resize frame.
-        if (hostView instanceof LauncherAppWidgetHostView) {
+        if (targetStack == null && hostView instanceof LauncherAppWidgetHostView) {
             final LauncherAppWidgetHostView launcherHostView = (LauncherAppWidgetHostView) hostView;
             showWidgetResizeFrame(launcherHostView, launcherInfo, presenterPos);
         }
@@ -1836,6 +1867,12 @@ public class Launcher extends StatefulActivity<LauncherState>
         mWorkspace.mapOverItems((info, view) -> {
             if (view instanceof LauncherAppWidgetHostView widgetView) {
                 widgetView.updateWidgetClipping();
+            } else if (view instanceof WidgetStackView stackView) {
+                for (View child : stackView.getChildViews()) {
+                    if (child instanceof LauncherAppWidgetHostView widgetView) {
+                        widgetView.updateWidgetClipping();
+                    }
+                }
             }
             return false;
         });
@@ -2112,10 +2149,21 @@ public class Launcher extends StatefulActivity<LauncherState>
                 mWorkspace.removeWorkspaceItem(v);
             }
             if (deleteFromDb) {
+                if (ci instanceof WidgetStackInfo stack) {
+                    // Also gives back the ids of the widgets.
+                    for (LauncherAppWidgetInfo widget : stack.getWidgets()) {
+                        getModelWriter().deleteWidgetInfo(widget, getAppWidgetHolder(), reason);
+                    }
+                }
                 getModelWriter().deleteCollectionAndContentsFromDatabase(ci);
             }
         } else if (itemInfo instanceof LauncherAppWidgetInfo) {
             final LauncherAppWidgetInfo widgetInfo = (LauncherAppWidgetInfo) itemInfo;
+            if (widgetInfo.container >= 0 && mWorkspace.getViewByItemId(widgetInfo.container)
+                    instanceof WidgetStackView stackView) {
+                stackView.removeWidget(widgetInfo, deleteFromDb);
+                return true;
+            }
             mWorkspace.removeWorkspaceItem(v);
             if (deleteFromDb) {
                 getModelWriter().deleteWidgetInfo(widgetInfo, getAppWidgetHolder(), reason);
@@ -2380,6 +2428,12 @@ public class Launcher extends StatefulActivity<LauncherState>
     public void bindAppWidget(LauncherAppWidgetInfo item) {
         View view = mItemInflater.inflateItem(item);
         if (view != null) {
+            if (item.container >= 0) {
+                if (mWorkspace.getViewByItemId(item.container) instanceof WidgetStackView stack) {
+                    stack.addWidgetView(item, view);
+                }
+                return;
+            }
             mWorkspace.addInScreen(view, item);
             mWorkspace.requestLayout();
         }
@@ -3161,6 +3215,16 @@ public class Launcher extends StatefulActivity<LauncherState>
             startActivity(intent);
         }
         return WidgetsFullSheet.show(this, true /* animated */);
+    }
+
+    /**
+     * Opens the widget picker to add a widget to {@param target}, which is a widget stack or a widget
+     * that will become one.
+     */
+    public void startWidgetStackPicker(@NonNull ItemInfo target) {
+        WidgetsFullSheet.show(this, true /* animated */).setStackTargetFilter(
+                target.spanX, target.spanY, pickedInfo -> mWorkspace.addPickedWidgetToStack(
+                        mWorkspace.getViewByItemId(target.id), pickedInfo));
     }
 
     /**

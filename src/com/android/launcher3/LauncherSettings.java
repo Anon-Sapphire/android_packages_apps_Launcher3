@@ -173,6 +173,11 @@ public class LauncherSettings {
         public static final int ITEM_TYPE_SYSTEM_DRAG = 15;
 
         /**
+         * Several widgets of the same size sharing one place on the workspace.
+         */
+        public static final int ITEM_TYPE_WIDGET_STACK = 16;
+
+        /**
          * The custom icon bitmap.
          * <P>Type: BLOB</P>
          */
@@ -236,6 +241,7 @@ public class LauncherSettings {
                 case ITEM_TYPE_APPLICATION: return "APP";
                 case ITEM_TYPE_FOLDER: return "FOLDER";
                 case ITEM_TYPE_APPWIDGET: return "WIDGET";
+                case ITEM_TYPE_WIDGET_STACK: return "WIDGET_STACK";
                 case ITEM_TYPE_CUSTOM_APPWIDGET: return "CUSTOMWIDGET";
                 case ITEM_TYPE_DEEP_SHORTCUT: return "DEEPSHORTCUT";
                 case ITEM_TYPE_TASK: return "TASK";

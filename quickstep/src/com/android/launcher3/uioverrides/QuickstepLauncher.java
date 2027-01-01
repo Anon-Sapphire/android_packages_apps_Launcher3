@@ -991,6 +991,7 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
     @Override
     protected void onResume() {
         super.onResume();
+        com.android.launcher3.axion.glass.AxGlass.onHomeResumed(this);
 
         if (getModel().getModelDelegate()
                 instanceof com.android.launcher3.model.QuickstepModelDelegate delegate) {

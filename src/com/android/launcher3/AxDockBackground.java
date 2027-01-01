@@ -49,6 +49,7 @@ public final class AxDockBackground {
                 @Override
                 public void onConfigurationChanged(Configuration newConfig) {
                     refreshAll();
+                    com.android.launcher3.axion.glass.AxGlass.onTexturesChanged();
                 }
 
                 @Override

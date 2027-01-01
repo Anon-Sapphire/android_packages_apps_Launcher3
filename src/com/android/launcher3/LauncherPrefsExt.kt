@@ -430,6 +430,9 @@ object LauncherPrefsExt {
         )
     @JvmField val SHOW_ALLAPPS_PREDICTIONS =
         backedUpItem("pref_all_apps_predictions", true, EncryptionType.SECURE_SETTINGS)
+    /** How much colour the liquid glass has: 0 clear, 100 tinted. */
+    @JvmField val LIQUID_GLASS_TINT =
+        backedUpItem("pref_liquid_glass_tint", 50, EncryptionType.SECURE_SETTINGS)
     @JvmField val SLEEP_GESTURE =
         backedUpItem("pref_sleep_gesture", false, EncryptionType.SECURE_SETTINGS)
     @JvmField val RECENTS_SHOW_LOCK_BUTTON =
@@ -498,6 +501,7 @@ object LauncherPrefsExt {
         WALLPAPER_CAROUSEL,
         WALLPAPER_CAROUSEL_LOCKSCREEN,
         ICON_LANDING_IMPACT,
+        LIQUID_GLASS_TINT,
         ICON_PACK_PACKAGE,
         THEMED_ICONS_ENABLED,
         THEMED_ICON_PACK,

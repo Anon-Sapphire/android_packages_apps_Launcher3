@@ -6,10 +6,16 @@ package com.android.launcher3.axion.glass
 
 import android.animation.ValueAnimator
 import android.app.WallpaperManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
@@ -19,17 +25,24 @@ import android.view.View
 import android.view.ViewTreeObserver
 import android.view.WindowManager
 import com.android.launcher3.AxDockBackground
+import com.android.launcher3.Launcher
 import com.android.launcher3.Workspace
 import com.android.launcher3.allapps.AxSmartDrawerManager
+import com.android.launcher3.dragndrop.DragView
 import com.android.launcher3.util.Executors
+import com.android.launcher3.views.ActivityContext
 import com.android.quickstep.cos.CosSettings
 import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 
 /**
- * Liquid glass for the dock and folder icons. One shared pair of wallpaper textures
- * (1/3 screen size), refreshed off the main thread when the wallpaper changes. No live blur.
+ * Liquid glass for the dock and the folders. One shared set of small wallpaper pictures, made off the
+ * main thread when the wallpaper changes. No live blur.
+ *
+ * Each element shows the part of the wallpaper that lies behind its place at rest. So nothing has to
+ * be drawn again while pages are swiped, apps open and close or the phone is unlocked.
  */
 object AxGlass {
     private const val TAG = "AxGlass"
@@ -37,6 +50,8 @@ object AxGlass {
     private const val BEND_IN_MS = 180L
     private const val PRESS_IN_MS = 120L
     private const val PRESS_OUT_MS = 260L
+    private const val RETRY_MS = 1500L
+    private const val MAX_RETRIES = 5
 
     @Volatile
     @JvmStatic
@@ -47,10 +62,13 @@ object AxGlass {
     private var listening = false
     private var appContext: Context? = null
     private val refreshing = AtomicBoolean(false)
+    /** Counts the requests, so that one that comes while the pictures are made is not lost. */
+    private val requests = AtomicInteger()
+    private var retries = 0
+    private val handler = Handler(Looper.getMainLooper())
     private val backgrounds = WeakHashMap<View, AxLiquidGlassDrawable>()
     private val folders = WeakHashMap<View, AxLiquidGlassDrawable>()
     private val cards = WeakHashMap<View, AxLiquidGlassDrawable?>()
-    private val loc = IntArray(2)
 
     /** 0..1: how much of the bent wallpaper the edges on the home screen show. */
     private var bend = 0f
@@ -78,7 +96,7 @@ object AxGlass {
      */
     private fun updateBend() {
         val wp = wallpaper
-        animateBend(if (wp?.crisp != null && !wp.isLive) 1f else 0f)
+        animateBend(if (wp?.soft != null && !wp.isLive) 1f else 0f)
     }
 
     private fun animateBend(target: Float) {
@@ -119,8 +137,8 @@ object AxGlass {
                 for (map in listOf(backgrounds, cards, folders)) {
                     for (view in map.keys.toList()) {
                         val glass = map[view] ?: continue
-                        if (!glass.contains(x, y) || !view.isShown ||
-                            !view.getGlobalVisibleRect(visibleRect)
+                        if (!view.isShown || !view.getGlobalVisibleRect(visibleRect) ||
+                            !toLocal(view, glass, x, y)
                         ) continue
                         // An open folder lies above everything else.
                         if (pressView is com.android.launcher3.folder.Folder) continue
@@ -160,8 +178,29 @@ object AxGlass {
     }
 
     private fun applyPress() {
-        pressGlass?.setPressOnScreen(pressX, pressY, pressAmount)
-        pressView?.invalidate()
+        val view = pressView ?: return
+        val glass = pressGlass ?: return
+        toLocal(view, glass, pressX, pressY)
+        glass.setPress(pressPoint[0], pressPoint[1], pressAmount)
+        view.invalidate()
+    }
+
+    private val pressPoint = FloatArray(2)
+    private val pressMatrix = Matrix()
+
+    /** Puts a point of the screen into [pressPoint], from the corner of [glass]. True: it is on it. */
+    private fun toLocal(view: View, glass: AxLiquidGlassDrawable, x: Float, y: Float): Boolean {
+        placeMatrix.reset()
+        view.transformMatrixToGlobal(placeMatrix)
+        if (!placeMatrix.invert(pressMatrix)) return false
+        pressPoint[0] = x
+        pressPoint[1] = y
+        pressMatrix.mapPoints(pressPoint)
+        val b = glass.bounds
+        pressPoint[0] -= b.left.toFloat()
+        pressPoint[1] -= b.top.toFloat()
+        return pressPoint[0] >= 0f && pressPoint[0] < b.width() &&
+            pressPoint[1] >= 0f && pressPoint[1] < b.height()
     }
 
     private fun endPress() {
@@ -179,31 +218,102 @@ object AxGlass {
             listening = true
             WallpaperManager.getInstance(app).addOnColorsChangedListener(
                 { _, which -> if (which and WallpaperManager.FLAG_SYSTEM != 0) refresh(app) },
-                Handler(Looper.getMainLooper()),
+                handler,
+            )
+            // The colours stay the same for some new wallpapers, then only this one comes.
+            app.registerReceiver(
+                object : BroadcastReceiver() {
+                    override fun onReceive(context: Context, intent: Intent) = refresh(app)
+                },
+                IntentFilter(Intent.ACTION_WALLPAPER_CHANGED),
+                Context.RECEIVER_NOT_EXPORTED,
             )
             refresh(app)
         }
         return if (wp.crisp != null) wp else null
     }
 
-    /** Rebuilds the wallpaper textures in the background, then redraws every glass element. */
+    private fun screen(app: Context) =
+        app.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
+
+    /** Makes the wallpaper pictures again in the background, then redraws every glass element. */
     @JvmStatic
     fun refresh(context: Context) {
         val app = context.applicationContext ?: context
-        if (!refreshing.compareAndSet(false, true)) return
-        Executors.UI_HELPER_EXECUTOR.execute {
-            try {
-                val b = app.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
-                (wallpaper ?: AxGlassWallpaper(app).also { wallpaper = it })
-                    .refresh(b.width(), b.height())
-                if (AxSmartDrawerManager.isGrouped(app)) drawerBackdrop(app)
-            } catch (t: Throwable) {
-                Log.w(TAG, "Wallpaper texture refresh failed", t)
-            } finally {
-                refreshing.set(false)
-            }
-            Executors.MAIN_EXECUTOR.execute { onTexturesChanged() }
+        requests.incrementAndGet()
+        if (refreshing.compareAndSet(false, true)) {
+            Executors.UI_HELPER_EXECUTOR.execute { makePictures(app) }
         }
+    }
+
+    private fun makePictures(app: Context) {
+        val request = requests.get()
+        val done = try {
+            val b = screen(app)
+            val ok = (wallpaper ?: AxGlassWallpaper(app).also { wallpaper = it })
+                .refresh(b.width(), b.height())
+            if (ok && AxSmartDrawerManager.isGrouped(app)) drawerBackdrop(app)
+            ok
+        } catch (t: Throwable) {
+            Log.w(TAG, "Wallpaper pictures failed", t)
+            false
+        }
+        refreshing.set(false)
+        Executors.MAIN_EXECUTOR.execute { onTexturesChanged() }
+        if (requests.get() != request) {
+            // The wallpaper changed again meanwhile.
+            if (refreshing.compareAndSet(false, true)) {
+                Executors.UI_HELPER_EXECUTOR.execute { makePictures(app) }
+            }
+        } else if (done) {
+            retries = 0
+        } else if (retries++ < MAX_RETRIES) {
+            handler.postDelayed({ refresh(app) }, RETRY_MS * retries)
+        }
+    }
+
+    /** When the home screen comes back: makes sure that the glass never keeps an old wallpaper. */
+    @JvmStatic
+    fun onHomeResumed(context: Context) {
+        val app = context.applicationContext ?: context
+        val wp = wallpaper ?: return
+        if (!listening || !isEnabled(app) && !AxSmartDrawerManager.isGrouped(app)) return
+        Executors.UI_HELPER_EXECUTOR.execute {
+            val stale = try {
+                val b = screen(app)
+                wp.isStale(b.width(), b.height())
+            } catch (t: Throwable) {
+                false
+            }
+            if (stale) {
+                retries = 0
+                refresh(app)
+            }
+        }
+    }
+
+    private var look: AxGlassLook? = null
+    private var deepLook: AxGlassLook? = null
+    private var lookAmount = -1
+    private var lookDark = false
+    private var lookColor = 0
+
+    /** The look for the slider and the theme. The same object as long as nothing changed. */
+    private fun lookFor(context: Context, style: AxGlassStyle): AxGlassLook {
+        val amount = CosSettings.glassAmount(context)
+        val dark = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+            Configuration.UI_MODE_NIGHT_YES
+        val color = wallpaper?.deepColor ?: 0
+        val old = look
+        if (old == null || amount != lookAmount || dark != lookDark || color != lookColor) {
+            lookAmount = amount
+            lookDark = dark
+            lookColor = color
+            val l = AxGlassLook.of(amount / 100f, dark)
+            look = l
+            deepLook = AxGlassLook.deep(l, amount / 100f, dark, color)
+        }
+        return (if (style.deep) deepLook else look)!!
     }
 
     /** A view that changes its background between glass and its own look. */
@@ -216,6 +326,10 @@ object AxGlass {
     fun onTexturesChanged() {
         updateBend()
         AxDockBackground.refreshAll()
+        for ((v, d) in backgrounds.entries.toList()) {
+            if (v != null && !d.style.clearBody) d.look = lookFor(v.context, d.style)
+            d.invalidateSelf()
+        }
         for (v in folders.keys.toList()) v?.invalidate()
         for (v in cards.keys.toList()) {
             ((v as? Card) ?: (v?.parent as? Card))?.onGlassChanged()
@@ -266,9 +380,11 @@ object AxGlass {
 
     private fun makeBackdrop(source: Bitmap): Backdrop {
         backdrop?.let { if (it.source === source) return it }
-        val w = (source.width / 2).coerceAtLeast(1)
-        val h = (source.height / 2).coerceAtLeast(1)
-        val picture = Bitmap.createScaledBitmap(source, w, h, true)
+        val wide = ((wallpaper?.extra ?: 0f) * AxGlassWallpaper.SOFT_SCALE).roundToInt()
+            .coerceIn(0, source.width - 1)
+        val w = source.width - wide
+        val h = source.height
+        val picture = Bitmap.createBitmap(source, wide / 2, 0, w, h)
             .copy(Bitmap.Config.ARGB_8888, true)
         var r = 0
         var g = 0
@@ -312,11 +428,13 @@ object AxGlass {
     }
 
     private fun newDrawable(context: Context, style: AxGlassStyle): AxLiquidGlassDrawable? {
-        // Clear glass shows the real wallpaper, so it does not wait for the textures.
-        val ready = wallpaper(context)
-        val wp = ready ?: (if (style.clearBody) wallpaper else null) ?: return null
+        // Until the pictures are there, only tint and light show over the real wallpaper.
+        wallpaper(context)
+        val wp = wallpaper ?: return null
         return try {
-            AxLiquidGlassDrawable(wp, style, context.resources.displayMetrics.density)
+            AxLiquidGlassDrawable(wp, style, context.resources.displayMetrics.density).also {
+                if (!style.clearBody) it.look = lookFor(context, style)
+            }
         } catch (t: Throwable) {
             markBroken(t)
             null
@@ -325,7 +443,7 @@ object AxGlass {
 
     /**
      * Glass background for [view] (the dock icon row). Follows the view's position on screen.
-     * Returns null while the textures are not ready yet or glass is off.
+     * Returns null when glass is off.
      */
     @JvmStatic
     fun background(view: View, style: AxGlassStyle): AxLiquidGlassDrawable? {
@@ -340,7 +458,7 @@ object AxGlass {
                     view.viewTreeObserver.removeOnPreDrawListener(this)
                     return true
                 }
-                place(d, view, 0f, 0f)
+                place(d, view, d.bounds.left.toFloat(), d.bounds.top.toFloat())
                 return true
             }
         })
@@ -361,12 +479,14 @@ object AxGlass {
     fun drawPanel(canvas: Canvas, view: View, bounds: android.graphics.Rect, radius: Float): Boolean {
         if (!isEnabled(view.context) || bounds.isEmpty) return false
         // Without the frosted sheet the home icons would show through the panel.
-        if (wallpaper(view.context)?.frosted == null) return false
+        if (wallpaper(view.context)?.takeIf { !it.isLive }?.frosted == null) return false
         val d = folders[view] ?: newDrawable(view.context, AxGlassStyle.PANEL)?.also {
             folders[view] = it
             follow(view, it) { true }
         } ?: return false
         if (isBroken) return false
+        d.bend = bend
+        d.look = lookFor(view.context, d.style)
         d.bounds = bounds
         d.radiusPx = radius
         place(d, view, bounds.left.toFloat(), bounds.top.toFloat())
@@ -374,39 +494,8 @@ object AxGlass {
         return true
     }
 
-    private val rimPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        style = android.graphics.Paint.Style.STROKE
-    }
-    private val sheenPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-    private val rimRect = RectF()
-
-    /**
-     * Glass rim and top sheen over a panel that already has its own live blur (open folder).
-     * Cheap: two gradient paints, no shader, no texture. Returns false when glass is off.
-     */
-    @JvmStatic
-    fun drawPanelRim(canvas: Canvas, view: View, bounds: RectF, radius: Float): Boolean {
-        if (!isEnabled(view.context) || bounds.isEmpty) return false
-        val d = view.resources.displayMetrics.density
-        val w = 1.6f * d
-        rimRect.set(bounds); rimRect.inset(w / 2f, w / 2f)
-        rimPaint.strokeWidth = w
-        rimPaint.shader = android.graphics.LinearGradient(
-            0f, bounds.top, 0f, bounds.bottom,
-            intArrayOf(0xCCFFFFFF.toInt(), 0x33FFFFFF, 0x66FFFFFF),
-            floatArrayOf(0f, 0.55f, 1f), android.graphics.Shader.TileMode.CLAMP,
-        )
-        sheenPaint.shader = android.graphics.LinearGradient(
-            0f, bounds.top, 0f, bounds.top + bounds.height() * 0.45f,
-            0x26FFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP,
-        )
-        canvas.drawRoundRect(bounds, radius, radius, sheenPaint)
-        canvas.drawRoundRect(rimRect, radius, radius, rimPaint)
-        return true
-    }
-
-    private val backdropPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
-    private val backdropMatrix = android.graphics.Matrix()
+    private val backdropPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val backdropMatrix = Matrix()
 
     /**
      * Frosted wallpaper over the whole of [view] with [alpha] 0..1, plus a light dim.
@@ -415,14 +504,15 @@ object AxGlass {
     @JvmStatic
     fun drawBackdrop(canvas: Canvas, view: View, alpha: Float): Boolean {
         if (!isEnabled(view.context)) return false
-        val wp = wallpaper(view.context) ?: return false
+        val wp = wallpaper(view.context)?.takeIf { !it.isLive } ?: return false
         val f = wp.frosted ?: return false
         val a = alpha.coerceIn(0f, 1f)
         if (a <= 0f) return true
         placeMatrix.reset()
         view.transformMatrixToGlobal(placeMatrix)
         placeMatrix.invert(backdropMatrix)
-        val inv = 1f / wp.scale
+        val inv = 1f / AxGlassWallpaper.SOFT_SCALE
+        backdropMatrix.preTranslate(-pictureShift(view, null), 0f)
         backdropMatrix.preScale(inv, inv)
         backdropPaint.alpha = (a * 255).roundToInt()
         canvas.drawBitmap(f, backdropMatrix, backdropPaint)
@@ -430,54 +520,66 @@ object AxGlass {
         return true
     }
 
-    private val placeMatrix = android.graphics.Matrix()
+    private val placeMatrix = Matrix()
     private val placePts = FloatArray(4)
 
     /**
-     * Puts [d] at view-local ([x], [y]) on screen, including the view's own and its parents'
-     * scale (unlock / app-close zoom), so the glass keeps showing the wallpaper right behind it.
+     * Puts [d] at ([x], [y]) of [view]. Counts the plain layout only: no swipe, no zoom and no slide
+     * of the view or its parents. Something that is dragged has no place, it shows what is below it.
+     * Returns whether the picture changed.
      */
-    private fun place(
-        d: AxLiquidGlassDrawable, view: View, x: Float, y: Float, shift: Float = 0f,
-    ): Boolean {
+    private fun place(d: AxLiquidGlassDrawable, view: View, x: Float, y: Float): Boolean {
+        var left = x
+        var top = y
+        var page: View? = null
+        var v = view
+        while (true) {
+            left += v.left
+            top += v.top
+            val parent = v.parent as? View ?: break
+            if (parent is DragView<*>) return placeNow(d, view, x, y)
+            if (parent is Workspace<*>) {
+                page = v
+                left -= parent.getRestScroll(v)
+            } else {
+                left -= parent.scrollX
+            }
+            top -= parent.scrollY
+            v = parent
+        }
+        return d.setScreenPosition(left, top, 1f, pictureShift(view, page))
+    }
+
+    private fun placeNow(d: AxLiquidGlassDrawable, view: View, x: Float, y: Float): Boolean {
         placeMatrix.reset()
         view.transformMatrixToGlobal(placeMatrix)
         placePts[0] = x; placePts[1] = y; placePts[2] = x + 100f; placePts[3] = y
         placeMatrix.mapPoints(placePts)
         val scale = kotlin.math.hypot(placePts[2] - placePts[0], placePts[3] - placePts[1]) / 100f
         return d.setScreenPosition(
-            placePts[0] + shift, placePts[1], if (scale > 0f) scale else 1f,
+            placePts[0], placePts[1], if (scale > 0f) scale else 1f, pictureShift(view, null),
         )
     }
 
-    /**
-     * How far the home page of [icon] is swiped away from its place. The glass of a page keeps the
-     * picture it has when the page rests: a new picture in each frame of a swipe would mean that
-     * the finished layer of the page, with all its icons and widgets, is drawn again each time.
-     * NaN while a page style turns or scales the pages, then the glass stays as it is.
-     */
-    private fun pageShift(icon: View): Float {
-        var page = icon
-        while (true) {
-            val parent = page.parent as? View ?: return 0f
-            if (parent is Workspace<*>) {
-                return parent.getPageShift(page)
-            }
-            page = parent
-        }
+    /** How far a wallpaper that scrolls with the pages is moved while [page] or the current one rests. */
+    private fun pictureShift(view: View, page: View?): Float {
+        val extra = wallpaper?.extra ?: 0f
+        if (extra < 1f) return 0f
+        val workspace = page?.parent as? Workspace<*>
+            ?: (ActivityContext.lookupContextNoThrow<Launcher>(view.context) as? Launcher)?.workspace
+            ?: return 0f
+        return extra * workspace.getRestWallpaperOffset(page)
     }
 
     /**
-     * A folder is not drawn again when its page or an animation moves it, but its glass then lies on
-     * another part of the wallpaper. Only while it [shows] the wallpaper and is on the screen, and
-     * nothing is drawn while it stands still.
+     * Draws a folder again when its place at rest became another one, for example after a change of
+     * the grid. Only while it [shows] the wallpaper and is on the screen.
      */
     private fun follow(icon: View, d: AxLiquidGlassDrawable, shows: () -> Boolean) {
         val listener = ViewTreeObserver.OnPreDrawListener {
             if (shows()) {
-                val shift = pageShift(icon)
-                if (!shift.isNaN() && icon.getGlobalVisibleRect(visibleRect) &&
-                    place(d, icon, d.bounds.left.toFloat(), d.bounds.top.toFloat(), shift)
+                if (icon.getGlobalVisibleRect(visibleRect) &&
+                    place(d, icon, d.bounds.left.toFloat(), d.bounds.top.toFloat())
                 ) {
                     icon.invalidate()
                 }
@@ -511,7 +613,7 @@ object AxGlass {
 
     /**
      * Draws the glass folder plate into [canvas] (local to [icon]) at [bounds].
-     * Returns false when glass is off or not ready, so the caller draws the normal plate.
+     * Returns false when glass is off, so the caller draws the normal plate.
      */
     @JvmStatic
     fun drawFolder(canvas: Canvas, icon: View, bounds: RectF): Boolean {
@@ -522,12 +624,12 @@ object AxGlass {
         } ?: return false
         if (isBroken) return false
         d.bend = bend
+        d.look = lookFor(icon.context, d.style)
         d.setBounds(
             bounds.left.roundToInt(), bounds.top.roundToInt(),
             bounds.right.roundToInt(), bounds.bottom.roundToInt(),
         )
-        val shift = pageShift(icon)
-        if (!shift.isNaN()) place(d, icon, bounds.left, bounds.top, shift)
+        place(d, icon, bounds.left, bounds.top)
         d.draw(canvas)
         return true
     }

@@ -119,7 +119,7 @@ public class AxHomeRow extends ViewGroup {
     private void updateBackground(View pill) {
         Drawable glass = null;
         if (AxGlass.isEnabled(getContext())) {
-            glass = AxGlass.background(pill, AxGlassStyle.Companion.getDRAWER_SEARCH());
+            glass = AxGlass.background(pill, AxGlassStyle.Companion.getROW());
         } else {
             AxGlass.clearBackground(pill);
         }

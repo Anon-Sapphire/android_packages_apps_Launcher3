@@ -1440,17 +1440,17 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
         }
     }
 
-    /**
-     * How far a page is swiped away from its place, in px of the workspace. NaN while a page style
-     * turns or scales the pages, then the place on the screen says nothing.
-     */
-    public float getPageShift(View page) {
-        if (mPageTransition != null && mPageTransition.isActive()) {
-            return Float.NaN;
-        }
+    /** Scroll at which the page rests in its place, for what should not follow a swipe. */
+    public float getRestScroll(View page) {
         int index = indexOfChild(page);
-        return index < 0 || getScaleX() != 1f || !isPageScrollsInitialized()
-                ? 0f : getScrollX() - getScrollForPage(index);
+        return index < 0 || !isPageScrollsInitialized() ? getScrollX() : getScrollForPage(index);
+    }
+
+    /** Offset of the wallpaper, 0..1, while the page rests. Null stands for the current page. */
+    public float getRestWallpaperOffset(@Nullable View page) {
+        if (!isPageScrollsInitialized()) return 0f;
+        int index = page == null ? getCurrentPage() : indexOfChild(page);
+        return index < 0 ? 0f : getWallpaperOffsetForPage(index);
     }
 
     /** Puts the pages back to their plain place, before something else animates them. */

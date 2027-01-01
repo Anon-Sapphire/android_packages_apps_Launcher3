@@ -18,6 +18,11 @@ import androidx.preference.PreferenceGroup;
 import androidx.preference.PreferenceScreen;
 
 import com.android.axion.preference.AxSwitchPreference;
+import com.android.launcher3.LauncherPrefChangeListener;
+import com.android.launcher3.LauncherPrefs;
+import com.android.launcher3.LauncherPrefsExt;
+import com.android.launcher3.axion.glass.AxGlass;
+import com.android.launcher3.util.Executors;
 
 /**
  * Launcher settings switches for the ColorOS animations (Home screen page).
@@ -43,6 +48,10 @@ public final class CosSettings {
     private static volatile SharedPreferences sPrefs;
     // Read on every icon press, so kept in memory.
     private static volatile Boolean sPress;
+    // Read for every glass that is drawn. Below 0: not read yet.
+    private static volatile int sGlassAmount = -1;
+    // Held here, the preferences keep only a weak one.
+    private static LauncherPrefChangeListener sGlassListener;
 
     private CosSettings() { }
 
@@ -98,6 +107,27 @@ public final class CosSettings {
     public static boolean liquidGlass(Context context) {
         if (context == null) return false;
         return prefs(context).getBoolean(KEY_GLASS, false);
+    }
+
+    /** From 0 (clear) to 100 (tinted). Main thread. */
+    public static int glassAmount(Context context) {
+        int amount = sGlassAmount;
+        if (amount >= 0) return amount;
+        Context app = context.getApplicationContext();
+        LauncherPrefs prefs = LauncherPrefs.get(app != null ? app : context);
+        if (sGlassListener == null) {
+            sGlassListener = key -> {
+                if (!LauncherPrefsExt.LIQUID_GLASS_TINT.getSharedPrefKey().equals(key)) return;
+                Executors.MAIN_EXECUTOR.execute(() -> {
+                    sGlassAmount = -1;
+                    AxGlass.onTexturesChanged();
+                });
+            };
+            prefs.addListener(sGlassListener, LauncherPrefsExt.LIQUID_GLASS_TINT);
+        }
+        amount = Math.max(0, Math.min(100, prefs.get(LauncherPrefsExt.LIQUID_GLASS_TINT)));
+        sGlassAmount = amount;
+        return amount;
     }
 
     /** Saves the liquid glass switch and redraws the dock and folders right away. */

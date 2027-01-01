@@ -121,6 +121,8 @@
     <string name="home_page_transition_zoom">Zoom</string>
     <string name="home_page_transition_flip">Flip</string>
     <string name="home_page_transition_tilt">Tilt</string>
+    <!-- Slider for the glass of the dock and the folders, from clear to tinted -->
+    <string name="liquid_glass_tint_title">Liquid glass tint (clear to tinted)</string>
     <string name="home_double_tap_action_title">Double tap action</string>
     <string name="home_double_tap_action_none">Do nothing</string>
     <string name="home_double_tap_action_sleep">Sleep</string>

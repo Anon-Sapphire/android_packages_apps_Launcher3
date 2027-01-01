@@ -200,6 +200,17 @@ internal fun HomeScreen(
                 androidx.compose.runtime.currentComposer
             )
         }
+        item {
+            IntSliderPreference(
+                item = LauncherPrefsExt.LIQUID_GLASS_TINT,
+                titleRes = R.string.liquid_glass_tint_title,
+                min = 0,
+                max = 100,
+                defaultValue = 50,
+                interval = 10,
+                valueLabel = { stringResource(R.string.home_settings_percent_value, it) },
+            )
+        }
         if (googleSearchVisible) {
             item {
                 BooleanPreference(

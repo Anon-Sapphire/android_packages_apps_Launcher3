@@ -19,6 +19,7 @@ import android.view.View
 import android.view.ViewTreeObserver
 import android.view.WindowManager
 import com.android.launcher3.AxDockBackground
+import com.android.launcher3.Workspace
 import com.android.launcher3.allapps.AxSmartDrawerManager
 import com.android.launcher3.util.Executors
 import com.android.quickstep.cos.CosSettings
@@ -436,13 +437,34 @@ object AxGlass {
      * Puts [d] at view-local ([x], [y]) on screen, including the view's own and its parents'
      * scale (unlock / app-close zoom), so the glass keeps showing the wallpaper right behind it.
      */
-    private fun place(d: AxLiquidGlassDrawable, view: View, x: Float, y: Float): Boolean {
+    private fun place(
+        d: AxLiquidGlassDrawable, view: View, x: Float, y: Float, shift: Float = 0f,
+    ): Boolean {
         placeMatrix.reset()
         view.transformMatrixToGlobal(placeMatrix)
         placePts[0] = x; placePts[1] = y; placePts[2] = x + 100f; placePts[3] = y
         placeMatrix.mapPoints(placePts)
         val scale = kotlin.math.hypot(placePts[2] - placePts[0], placePts[3] - placePts[1]) / 100f
-        return d.setScreenPosition(placePts[0], placePts[1], if (scale > 0f) scale else 1f)
+        return d.setScreenPosition(
+            placePts[0] + shift, placePts[1], if (scale > 0f) scale else 1f,
+        )
+    }
+
+    /**
+     * How far the home page of [icon] is swiped away from its place. The glass of a page keeps the
+     * picture it has when the page rests: a new picture in each frame of a swipe would mean that
+     * the finished layer of the page, with all its icons and widgets, is drawn again each time.
+     * NaN while a page style turns or scales the pages, then the glass stays as it is.
+     */
+    private fun pageShift(icon: View): Float {
+        var page = icon
+        while (true) {
+            val parent = page.parent as? View ?: return 0f
+            if (parent is Workspace<*>) {
+                return parent.getPageShift(page)
+            }
+            page = parent
+        }
     }
 
     /**
@@ -452,10 +474,13 @@ object AxGlass {
      */
     private fun follow(icon: View, d: AxLiquidGlassDrawable, shows: () -> Boolean) {
         val listener = ViewTreeObserver.OnPreDrawListener {
-            if (shows() && icon.getGlobalVisibleRect(visibleRect) &&
-                place(d, icon, d.bounds.left.toFloat(), d.bounds.top.toFloat())
-            ) {
-                icon.invalidate()
+            if (shows()) {
+                val shift = pageShift(icon)
+                if (!shift.isNaN() && icon.getGlobalVisibleRect(visibleRect) &&
+                    place(d, icon, d.bounds.left.toFloat(), d.bounds.top.toFloat(), shift)
+                ) {
+                    icon.invalidate()
+                }
             }
             true
         }
@@ -501,7 +526,8 @@ object AxGlass {
             bounds.left.roundToInt(), bounds.top.roundToInt(),
             bounds.right.roundToInt(), bounds.bottom.roundToInt(),
         )
-        place(d, icon, bounds.left, bounds.top)
+        val shift = pageShift(icon)
+        if (!shift.isNaN()) place(d, icon, bounds.left, bounds.top, shift)
         d.draw(canvas)
         return true
     }

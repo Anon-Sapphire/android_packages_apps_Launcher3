@@ -1440,6 +1440,19 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
         }
     }
 
+    /**
+     * How far a page is swiped away from its place, in px of the workspace. NaN while a page style
+     * turns or scales the pages, then the place on the screen says nothing.
+     */
+    public float getPageShift(View page) {
+        if (mPageTransition != null && mPageTransition.isActive()) {
+            return Float.NaN;
+        }
+        int index = indexOfChild(page);
+        return index < 0 || getScaleX() != 1f || !isPageScrollsInitialized()
+                ? 0f : getScrollX() - getScrollForPage(index);
+    }
+
     /** Puts the pages back to their plain place, before something else animates them. */
     public void resetPageTransition() {
         if (mPageTransition != null) {

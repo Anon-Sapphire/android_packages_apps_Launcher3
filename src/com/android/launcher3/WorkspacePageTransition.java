@@ -88,6 +88,9 @@ final class WorkspacePageTransition {
                 View page = mWorkspace.getPageAt(i);
                 if (!mTransformations.containsKey(page)) {
                     mTransformations.put(page, new Transformation(page));
+                    // A page draws one finished layer, so its alpha goes straight to that layer.
+                    // Else every frame of a fade needs another buffer as large as the screen.
+                    page.forceHasOverlappingRendering(false);
                 }
                 left = Math.min(left, page.getLeft());
                 right = Math.max(right, page.getRight());
@@ -240,6 +243,7 @@ final class WorkspacePageTransition {
         }
 
         void restore(View page) {
+            page.forceHasOverlappingRendering(true);
             page.setTranslationX(translationX);
             page.setScaleX(scaleX);
             page.setScaleY(scaleY);

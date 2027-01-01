@@ -1231,7 +1231,7 @@ public class Launcher extends StatefulActivity<LauncherState>
             getAllAppsExitEvent().ifPresent(getStatsLogManager().logger()::log);
             mAllAppsSessionLogId = null;
         } else if (ALL_APPS.equals(state) && DRAWER_OPEN_KEYBOARD.get(this)) {
-            getAppsView().getSearchUiManager().focusSearchField();
+            getAppsView().openSearch();
         }
         mPerfController.onStateSetEnd(state);
         setTitle(state);
@@ -1697,7 +1697,9 @@ public class Launcher extends StatefulActivity<LauncherState>
                     new AnimationSuccessListener() {
                         @Override
                         public void onAnimationSuccess(Animator animator) {
-                            if (focusSearch
+                            if (focusSearch && mAppsView.isGroupedDrawer()) {
+                                mAppsView.openSearch();
+                            } else if (focusSearch
                                     && mAppsView.getSearchUiManager().getEditText() != null) {
                                 mAppsView.getSearchUiManager().getEditText().requestFocus();
                             }
@@ -2233,6 +2235,7 @@ public class Launcher extends StatefulActivity<LauncherState>
         }
 
         RunnableList result = super.startActivitySafely(v, intent, item);
+        if (result != null && item != null) mAppsView.onAppOpened(item);
         if (result != null && v instanceof BubbleTextView) {
             // This is set to the view that launched the activity that navigated the user away
             // from launcher. Since there is no callback for when the activity has finished

@@ -17,6 +17,7 @@ package com.android.launcher3.touch;
 
 import static com.android.app.animation.Interpolators.ACCELERATE;
 import static com.android.app.animation.Interpolators.DECELERATED_EASE;
+import static com.android.app.animation.Interpolators.DECELERATE_1_7;
 import static com.android.app.animation.Interpolators.EMPHASIZED;
 import static com.android.app.animation.Interpolators.EMPHASIZED_ACCELERATE;
 import static com.android.app.animation.Interpolators.EMPHASIZED_DECELERATE;
@@ -211,6 +212,10 @@ public class AllAppsSwipeController extends AbstractStateChangeTouchController {
      * Applies Animation config values for transition from all apps to home.
      */
     public static void applyAllAppsToNormalConfig(Launcher launcher, StateAnimationConfig config) {
+        if (launcher.getAppsView().isGroupedDrawer()) {
+            applyGroupedDrawerConfig(config, false);
+            return;
+        }
         if (launcher.getDeviceProfile().shouldShowAllAppsOnSheet()) {
             config.setInterpolator(ANIM_SCRIM_FADE,
                     Interpolators.reverse(ALL_APPS_SCRIM_RESPONDER));
@@ -263,6 +268,10 @@ public class AllAppsSwipeController extends AbstractStateChangeTouchController {
      */
     public static void applyNormalToAllAppsAnimConfig(
             Launcher launcher, StateAnimationConfig config) {
+        if (launcher.getAppsView().isGroupedDrawer()) {
+            applyGroupedDrawerConfig(config, true);
+            return;
+        }
         if (launcher.getDeviceProfile().shouldShowAllAppsOnSheet()) {
             config.setInterpolator(ANIM_ALL_APPS_FADE, INSTANT);
             config.setInterpolator(ANIM_SCRIM_FADE, ALL_APPS_SCRIM_RESPONDER);
@@ -303,6 +312,27 @@ public class AllAppsSwipeController extends AbstractStateChangeTouchController {
                             ? ALL_APPS_VERTICAL_PROGRESS_MANUAL
                             : ALL_APPS_VERTICAL_PROGRESS_ATOMIC);
         }
+    }
+
+    /** The home screen makes room early and comes back late, the cards have the rest. */
+    private static void applyGroupedDrawerConfig(StateAnimationConfig config, boolean opening) {
+        boolean byHand = config.isUserControlled();
+        Interpolator fade;
+        if (opening) {
+            fade = Interpolators.clampToProgress(LINEAR, byHand ? .02f : 0, byHand ? .3f : .15f);
+        } else {
+            fade = Interpolators.clampToProgress(LINEAR, byHand ? .7f : .3f, byHand ? .98f : .8f);
+        }
+        Interpolator move = byHand ? LINEAR : opening ? EMPHASIZED_DECELERATE : DECELERATE_1_7;
+        config.setInterpolator(ANIM_VERTICAL_PROGRESS, move);
+        config.setInterpolator(ANIM_WORKSPACE_FADE, fade);
+        config.setInterpolator(ANIM_HOTSEAT_FADE, fade);
+        config.setInterpolator(ANIM_WORKSPACE_SCALE, move);
+        config.setInterpolator(ANIM_HOTSEAT_SCALE, move);
+        // The dock may only jump while it can not be seen.
+        config.setInterpolator(ANIM_HOTSEAT_TRANSLATE, opening
+                ? Interpolators.clampToProgress(FINAL_FRAME, 0, byHand ? .3f : .15f)
+                : INSTANT);
     }
 
     /** Creates an interpolator that is 0 until the threshold, then follows given interpolator. */

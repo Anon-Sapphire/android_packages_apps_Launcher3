@@ -693,7 +693,8 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
                 AxSmartDrawerManager.INSTANCE.get(this).setPredictedItems(info.getContents());
                 getAppsView().getFloatingHeaderView().findFixedRowByType(
                         PredictionRowView.class).setPredictedApps(info.getContents());
-                if (AxSmartDrawerManager.isEnabled(this)) {
+                if (AxSmartDrawerManager.isEnabled(this)
+                        || AxSmartDrawerManager.isGrouped(this)) {
                     getAppsView().onAppsUpdated();
                 }
                 break;

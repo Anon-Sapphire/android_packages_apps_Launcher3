@@ -162,7 +162,7 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
     // Used to animate Search results out and A-Z apps in, or vice-versa.
     private final SearchTransitionController mSearchTransitionController;
     private final Paint mHeaderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Rect mInsets = new Rect();
+    protected final Rect mInsets = new Rect();
     private final AllAppsStore mAllAppsStore;
     private final AxAllAppsDisplayPrefs mAllAppsDisplayPrefs;
     private final RecyclerView.OnScrollListener mScrollListener =
@@ -439,6 +439,27 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
     public View getSearchView() {
         return mSearchContainer;
     }
+
+    /** Opens the keyboard for a search in the drawer. */
+    public void openSearch() {
+        mSearchUiManager.focusSearchField();
+    }
+
+    /** Whether cards take the place of the list and move on their own while the drawer opens. */
+    public boolean isGroupedDrawer() {
+        return false;
+    }
+
+    /** How far the grouped drawer is open, from 0 to 1. */
+    public void setGroupedDrawerOpen(float open) { }
+
+    /** Scale of the back gesture. Returns false if the whole drawer has to be scaled. */
+    public boolean setGroupedDrawerBackScale(float scale) {
+        return false;
+    }
+
+    /** Called when the user opens an app from any part of the launcher. */
+    public void onAppOpened(ItemInfo item) { }
 
     /** Invoke when the current search session is finished. */
     public void onClearSearchResult() {

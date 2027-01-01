@@ -60,6 +60,7 @@ public final class AxSmartDrawerManager extends AxPreferenceFeature {
 
     public static final int DRAWER_LAYOUT_DEFAULT = 0;
     public static final int DRAWER_LAYOUT_SMART = 1;
+    public static final int DRAWER_LAYOUT_GROUPED = 2;
 
     private static final String CATEGORY_PREFIX = "category:";
     private static final String FOLDER_PREFIX = "folder:";
@@ -87,6 +88,18 @@ public final class AxSmartDrawerManager extends AxPreferenceFeature {
 
     public static boolean isEnabled(Context context) {
         return LauncherPrefs.get(context).get(ALL_APPS_DRAWER_LAYOUT_MODE) == DRAWER_LAYOUT_SMART;
+    }
+
+    /** Whether the drawer shows cards that the user arranges, see {@link AxDrawerBoard}. */
+    public static boolean isGrouped(Context context) {
+        return LauncherPrefs.get(context).get(ALL_APPS_DRAWER_LAYOUT_MODE)
+                == DRAWER_LAYOUT_GROUPED;
+    }
+
+    /** Keys of the apps the system expects to be opened next, most likely first. */
+    List<String> getPredictionKeys() {
+        return LauncherPrefs.get(mContext).get(SHOW_ALLAPPS_PREDICTIONS)
+                ? mPredictionKeys : List.of();
     }
 
     public boolean isEnabled() {

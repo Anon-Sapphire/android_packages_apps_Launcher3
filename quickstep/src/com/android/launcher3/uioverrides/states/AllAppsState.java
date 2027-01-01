@@ -158,7 +158,7 @@ public class AllAppsState extends LauncherState {
     @Override
     protected <DEVICE_PROFILE_CONTEXT extends Context & ActivityContext>
             float getDepthUnchecked(DEVICE_PROFILE_CONTEXT context) {
-        if (com.android.launcher3.axion.glass.AxGlass.isClearDrawer(context)) {
+        if (com.android.launcher3.axion.glass.AxGlass.isStillDrawer(context)) {
             // Sharp wallpaper that does not move, so that the glass shows what is behind it.
             return 0f;
         }
@@ -184,7 +184,7 @@ public class AllAppsState extends LauncherState {
             @Override
             public float getPageAlpha(int pageIndex) {
                 return isWorkspaceVisible(launcher.getDeviceProfile())
-                        && !com.android.launcher3.axion.glass.AxGlass.isClearDrawer(launcher)
+                        && !com.android.launcher3.axion.glass.AxGlass.isStillDrawer(launcher)
                         ? superPageAlphaProvider.getPageAlpha(pageIndex)
                         : 0;
             }
@@ -195,7 +195,7 @@ public class AllAppsState extends LauncherState {
     public int getVisibleElements(LauncherUiState launcherUiState) {
         int elements = ALL_APPS_CONTENT | FLOATING_SEARCH_BAR;
         if (isWorkspaceVisible(launcherUiState.getDeviceProfileRef().getValue())
-                && !com.android.launcher3.axion.glass.AxGlass.isClearDrawer()) {
+                && !com.android.launcher3.axion.glass.AxGlass.isStillDrawer()) {
             elements |= HOTSEAT_ICONS;
         }
         return elements;
@@ -232,6 +232,10 @@ public class AllAppsState extends LauncherState {
     public ScrimColors getWorkspaceScrimColor(Launcher launcher) {
         if (com.android.launcher3.axion.glass.AxGlass.isClearDrawer(launcher)) {
             return new ScrimColors(CLEAR_DRAWER_DIM, /* foregroundColor */ Color.TRANSPARENT);
+        }
+        if (com.android.launcher3.axion.glass.AxGlass.isStillDrawer(launcher)) {
+            // The grouped drawer brings its own background.
+            return new ScrimColors(Color.TRANSPARENT, Color.TRANSPARENT);
         }
         int backgroundColor;
         if (!launcher.getDeviceProfile().shouldShowAllAppsOnSheet()) {

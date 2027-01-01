@@ -16,6 +16,8 @@
 package com.android.launcher3.allapps;
 
 import static com.android.app.animation.Interpolators.DECELERATE_1_7;
+import static com.android.app.animation.Interpolators.FINAL_FRAME;
+import static com.android.app.animation.Interpolators.INSTANT;
 import static com.android.app.animation.Interpolators.LINEAR;
 import static com.android.launcher3.LauncherAnimUtils.SCALE_PROPERTY;
 import static com.android.launcher3.LauncherAnimUtils.VIEW_TRANSLATE_Y;
@@ -30,6 +32,7 @@ import static com.android.launcher3.anim.PropertySetter.NO_ANIM_PROPERTY_SETTER;
 import static com.android.launcher3.states.StateAnimationConfig.ANIM_ALL_APPS_FADE;
 import static com.android.launcher3.states.StateAnimationConfig.ANIM_VERTICAL_PROGRESS;
 import static com.android.launcher3.util.SystemUiController.FLAG_DARK_NAV;
+import static com.android.launcher3.util.SystemUiController.FLAG_DARK_STATUS;
 import static com.android.launcher3.util.SystemUiController.FLAG_LIGHT_NAV;
 import static com.android.launcher3.util.SystemUiController.UI_STATE_ALL_APPS;
 
@@ -242,12 +245,20 @@ public class AllAppsTransitionController
                 mLauncher.getStateManager().getCurrentStableState() == BACKGROUND_APP;
         // Allow apps panel to shift the full screen if coming from another app.
         float shiftRange = fromBackground ? mLauncher.getDeviceProfile().getDeviceProperties().getHeightPx() : mShiftRange;
-        getAppsViewProgressTranslationY().setValue(mProgress * shiftRange);
+        // The cards of the grouped drawer move one by one, the drawer itself stays in its place.
+        boolean grouped = mAppsView.isGroupedDrawer();
+        getAppsViewProgressTranslationY().setValue(grouped ? 0 : mProgress * shiftRange);
+        if (grouped) mAppsView.setGroupedDrawerOpen(1 - progress);
         mLauncher.onAllAppsTransition(1 - progress);
         if (mHomeClock != null) mHomeClock.setDrawerProgress(progress);
 
         boolean hasScrim = progress < NAV_BAR_COLOR_FORCE_UPDATE_THRESHOLD
                 && mLauncher.getAppsView().getNavBarScrimHeight() > 0;
+        if (grouped) {
+            mLauncher.getSystemUiController().updateUiState(UI_STATE_ALL_APPS,
+                    progress < .5f ? FLAG_DARK_NAV | FLAG_DARK_STATUS : 0);
+            return;
+        }
         mLauncher.getSystemUiController().updateUiState(
                 UI_STATE_ALL_APPS, hasScrim ? mNavScrimFlag : 0);
     }
@@ -303,6 +314,9 @@ public class AllAppsTransitionController
 
     private void onScaleProgressChanged() {
         final float scaleProgress = mAllAppScale.value;
+        if (mAppsView.setGroupedDrawerBackScale(scaleProgress)) {
+            return;
+        }
         SCALE_PROPERTY.set(mLauncher.getAppsView(), scaleProgress);
 
         if (mShouldScaleHeader || !mShouldShowAllAppsOnSheet) {
@@ -434,6 +448,10 @@ public class AllAppsTransitionController
         boolean hasAllAppsContent = (visibleElements & ALL_APPS_CONTENT) != 0;
 
         Interpolator allAppsFade = config.getInterpolator(ANIM_ALL_APPS_FADE, LINEAR);
+        if (mAppsView.isGroupedDrawer()) {
+            // Each card fades by itself.
+            allAppsFade = hasAllAppsContent ? INSTANT : FINAL_FRAME;
+        }
         setter.setFloat(getAppsViewProgressAlpha(), MultiPropertyFactory.MULTI_PROPERTY_VALUE,
                 hasAllAppsContent ? 1 : 0, allAppsFade);
         setter.setFloat(getAppsViewPullbackAlpha(), MultiPropertyFactory.MULTI_PROPERTY_VALUE,

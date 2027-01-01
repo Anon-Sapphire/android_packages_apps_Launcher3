@@ -7,7 +7,9 @@ package com.android.launcher3.axion.glass
 import android.animation.ValueAnimator
 import android.app.WallpaperManager
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
@@ -30,6 +32,7 @@ import kotlin.math.roundToInt
  */
 object AxGlass {
     private const val TAG = "AxGlass"
+    private const val DEFAULT_TINT = 0x6B3E1A2E
     private const val BEND_IN_MS = 180L
     private const val PRESS_IN_MS = 120L
     private const val PRESS_OUT_MS = 260L
@@ -192,6 +195,7 @@ object AxGlass {
                 val b = app.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
                 (wallpaper ?: AxGlassWallpaper(app).also { wallpaper = it })
                     .refresh(b.width(), b.height())
+                if (AxSmartDrawerManager.isGrouped(app)) drawerBackdrop(app)
             } catch (t: Throwable) {
                 Log.w(TAG, "Wallpaper texture refresh failed", t)
             } finally {
@@ -229,6 +233,60 @@ object AxGlass {
         if (!isEnabled(context) || !AxSmartDrawerManager.isEnabled(context)) return false
         wallpaper(context)
         return wallpaper?.isLive != true
+    }
+
+    /** No blur, no zoom and no home screen behind the drawer: the clear one or the grouped one. */
+    @JvmStatic
+    fun isStillDrawer(context: Context?): Boolean =
+        isClearDrawer(context) || context != null && AxSmartDrawerManager.isGrouped(context)
+
+    /** For callers without a context. */
+    @JvmStatic
+    fun isStillDrawer(): Boolean = isStillDrawer(appContext)
+
+    private class Backdrop(val source: Bitmap, val picture: Bitmap, val tint: Int)
+
+    @Volatile private var backdrop: Backdrop? = null
+
+    /**
+     * The blurred wallpaper for the grouped drawer, dark enough for white text. A small finished
+     * picture, so nothing is blurred while the drawer moves. Null while it is not ready and with a
+     * live wallpaper. Does not depend on the glass switch.
+     */
+    @JvmStatic
+    fun drawerBackdrop(context: Context): Bitmap? {
+        val source = wallpaper(context)?.takeIf { !it.isLive }?.frosted ?: return null
+        return makeBackdrop(source).picture
+    }
+
+    /** Colour of the cards on [drawerBackdrop]. */
+    @JvmStatic
+    fun drawerTint(): Int = backdrop?.tint ?: DEFAULT_TINT
+
+    private fun makeBackdrop(source: Bitmap): Backdrop {
+        backdrop?.let { if (it.source === source) return it }
+        val w = (source.width / 2).coerceAtLeast(1)
+        val h = (source.height / 2).coerceAtLeast(1)
+        val picture = Bitmap.createScaledBitmap(source, w, h, true)
+            .copy(Bitmap.Config.ARGB_8888, true)
+        var r = 0
+        var g = 0
+        var b = 0
+        for (i in 0 until 256) {
+            val p = picture.getPixel((i % 16 * 2 + 1) * w / 32, (i / 16 * 2 + 1) * h / 32)
+            r += Color.red(p)
+            g += Color.green(p)
+            b += Color.blue(p)
+        }
+        val mean = Color.rgb(r / 256, g / 256, b / 256)
+        // A bright wallpaper needs more shade below white text than a dark one.
+        val shade = (0.2f + (Color.luminance(mean) - 0.12f) * 0.9f).coerceIn(0.2f, 0.62f)
+        Canvas(picture).drawColor(Color.argb((shade * 255).roundToInt(), 18, 12, 16))
+        val hsv = FloatArray(3)
+        Color.colorToHSV(mean, hsv)
+        hsv[1] = (hsv[1] * 1.1f).coerceAtMost(0.58f)
+        hsv[2] = 0.24f
+        return Backdrop(source, picture, Color.HSVToColor(0x6B, hsv)).also { backdrop = it }
     }
 
     /** For callers without a context. */

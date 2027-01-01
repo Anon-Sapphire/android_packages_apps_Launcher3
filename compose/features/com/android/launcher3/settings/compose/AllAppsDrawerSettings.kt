@@ -77,6 +77,57 @@ private fun DrawerLayoutFeatureCards(
             )
         }
     }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp)
+            .height(190.dp),
+    ) {
+        FeatureCard(
+            title = stringResource(R.string.drawer_layout_grouped_title),
+            summary = stringResource(R.string.drawer_layout_grouped_summary),
+            selected = selectedLayout == AxSmartDrawerManager.DRAWER_LAYOUT_GROUPED,
+            onClick = { onLayoutSelected(AxSmartDrawerManager.DRAWER_LAYOUT_GROUPED) },
+            modifier = Modifier.weight(1f),
+        ) {
+            GroupedDrawerMiniIllustration(
+                selected = selectedLayout == AxSmartDrawerManager.DRAWER_LAYOUT_GROUPED,
+            )
+        }
+    }
+}
+
+@Composable
+private fun GroupedDrawerMiniIllustration(selected: Boolean) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        listOf(4 to 2f, 2 to 1f, 2 to 1f).forEach { (columns, width) ->
+            Column(
+                modifier = Modifier
+                    .weight(width)
+                    .height(56.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(miniIllustrationAccent(selected, 0.22f))
+                    .padding(8.dp),
+                verticalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                repeat(2) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        repeat(columns) {
+                            MiniIllustrationDot(selected = selected)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -205,22 +256,25 @@ internal fun AllAppsDrawerScreen(onNavigate: (String) -> Unit) {
         selectedLayout = layoutPreference.value,
         onLayoutSelected = layoutPreference.onChange,
     )
-    PreferenceGroup(title = stringResource(R.string.all_apps_drawer_layout_category)) {
-        if (layoutPreference.value == AxSmartDrawerManager.DRAWER_LAYOUT_SMART) {
-            item {
-                CategoryPreference(
-                    titleRes = R.string.smart_drawer_folders_title,
-                    summaryRes = R.string.smart_drawer_folders_summary,
-                    onClick = { onNavigate(HomeSettingsRoutes.ALL_APPS_SMART_DRAWER) },
-                )
-            }
-        } else {
-            item {
-                CategoryPreference(
-                    titleRes = R.string.all_apps_folders_title,
-                    summaryRes = R.string.all_apps_folders_summary,
-                    onClick = { onNavigate(HomeSettingsRoutes.ALL_APPS_FOLDERS) },
-                )
+    // The grouped drawer is arranged in the drawer itself.
+    if (layoutPreference.value != AxSmartDrawerManager.DRAWER_LAYOUT_GROUPED) {
+        PreferenceGroup(title = stringResource(R.string.all_apps_drawer_layout_category)) {
+            if (layoutPreference.value == AxSmartDrawerManager.DRAWER_LAYOUT_SMART) {
+                item {
+                    CategoryPreference(
+                        titleRes = R.string.smart_drawer_folders_title,
+                        summaryRes = R.string.smart_drawer_folders_summary,
+                        onClick = { onNavigate(HomeSettingsRoutes.ALL_APPS_SMART_DRAWER) },
+                    )
+                }
+            } else {
+                item {
+                    CategoryPreference(
+                        titleRes = R.string.all_apps_folders_title,
+                        summaryRes = R.string.all_apps_folders_summary,
+                        onClick = { onNavigate(HomeSettingsRoutes.ALL_APPS_FOLDERS) },
+                    )
+                }
             }
         }
     }

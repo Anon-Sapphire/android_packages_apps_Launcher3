@@ -255,6 +255,15 @@ object LauncherPrefsExt {
         backedUpItem("pref_all_apps_haptic_feedback", true, EncryptionType.SECURE_SETTINGS)
     @JvmField val ALL_APPS_DRAWER_LAYOUT_MODE =
         backedUpItem("pref_app_drawer_layout_mode", 0, EncryptionType.SECURE_SETTINGS)
+    /** Order, size and removed groups of the grouped drawer, as JSON. */
+    @JvmField val ALL_APPS_GROUPED_LAYOUT =
+        backedUpItem("pref_all_apps_grouped_layout", "", EncryptionType.SECURE_SETTINGS)
+    @JvmField val ALL_APPS_GROUPED_HIDDEN =
+        backedUpItem(
+            "pref_all_apps_grouped_hidden",
+            emptySet<String>(),
+            EncryptionType.SECURE_SETTINGS,
+        )
     @JvmField val PINNED_APPS =
         backedUpItem(
             "pref_all_apps_pinned_apps",
@@ -464,6 +473,8 @@ object LauncherPrefsExt {
         ALL_APPS_SHOW_SCROLLBAR,
         ALL_APPS_HAPTIC_FEEDBACK,
         ALL_APPS_DRAWER_LAYOUT_MODE,
+        ALL_APPS_GROUPED_LAYOUT,
+        ALL_APPS_GROUPED_HIDDEN,
         PINNED_APPS,
         ALL_APPS_SMART_DRAWER_PINNED_APPS,
         ALL_APPS_FOLDERS,

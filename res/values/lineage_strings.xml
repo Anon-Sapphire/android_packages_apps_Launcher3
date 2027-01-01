@@ -383,9 +383,9 @@
     <string name="icon_shape_title">Icon shape</string>
     <string name="icon_shape_system_default">System default</string>
 
-    <!-- Search pill and music player below the dock -->
+    <!-- Search pill and music player above the dock -->
     <string name="home_row_title">Search and music row</string>
-    <string name="home_row_summary">A search pill below the dock. A small player opens beside it while music plays.</string>
+    <string name="home_row_summary">A small search pill above the dock. A player opens beside it while music plays.</string>
     <string name="home_row_previous">Previous track</string>
     <string name="home_row_play">Play</string>
     <string name="home_row_pause">Pause</string>

@@ -23,6 +23,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.SystemClock;
 import android.text.TextPaint;
 import android.text.TextUtils;
+import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -40,7 +41,8 @@ import com.android.launcher3.axion.glass.AxGlass;
 import com.android.launcher3.axion.glass.AxGlassStyle;
 
 /**
- * Search pill below the dock. When music plays it makes room for a small player beside it.
+ * Small search pill above the dock. When music plays it moves aside for a small player, and both
+ * stay in the middle together. The sizes are those of the same pills in Lunaris.
  *
  * Both lie on the still glass of the dock, without a live blur. A frame of the animation only moves
  * the edges of the two pills. At rest nothing is drawn, except the four small bars while music
@@ -53,11 +55,11 @@ public class AxHomeRow extends ViewGroup {
     private static final int PLAIN_FILL = 0x59000000;
     private static final int PLAIN_RIM = 0x23FFFFFF;
 
-    /** Share of the width that stays free at each side, so the row is as wide as the dock. */
-    private static final float SIDE = 0.052f;
-    private static final float SMALL_SEARCH = 0.35f;
-    private static final float HEIGHT_DP = 42f;
-    private static final float GAP_DP = 7f;
+    private static final float HEIGHT_DP = 36f;
+    private static final float SEARCH_DP = 125f;
+    private static final float PLAYER_DP = 144f;
+    private static final float GAP_DP = 10f;
+    private static final float DOCK_GAP_DP = 14f;
 
     private final float mDensity;
     private final SearchPill mSearch;
@@ -68,6 +70,15 @@ public class AxHomeRow extends ViewGroup {
     /** 0: only the search pill, 1: the player has its place. A spring may pass both a little. */
     private float mOpen;
     private boolean mShowPlayer;
+
+    public static int getPillHeight(DisplayMetrics metrics) {
+        return Math.round(HEIGHT_DP * metrics.density);
+    }
+
+    /** Between the pills and the icons of the dock. */
+    public static int getDockGap(DisplayMetrics metrics) {
+        return Math.round(DOCK_GAP_DP * metrics.density);
+    }
 
     public static boolean isEnabled(Context context) {
         return LauncherPrefsExt.HOTSEAT_HOME_ROW.get(context);
@@ -178,19 +189,19 @@ public class AxHomeRow extends ViewGroup {
         if (width <= 0 || height <= 0) return;
         int pill = Math.min(height, Math.round(HEIGHT_DP * mDensity));
         int top = (height - pill) / 2;
-        int side = Math.round(width * SIDE);
-        int bar = width - 2 * side;
-        int small = Math.round(Math.max(bar * SMALL_SEARCH, pill * 2f));
         int gap = Math.round(GAP_DP * mDensity);
-
-        int search = Math.round(bar + (small - bar) * mOpen);
-        search = Math.max(pill, Math.min(bar, search));
-        int player = Math.max(pill, bar - search - gap);
+        int search = Math.round(SEARCH_DP * mDensity);
+        int fullPlayer = Math.min(Math.round(PLAYER_DP * mDensity),
+                Math.max(pill, width - search - gap));
+        int player = Math.max(pill, Math.round(fullPlayer * mOpen));
+        // Both pills together are always in the middle.
+        int taken = search + Math.round((gap + fullPlayer) * mOpen);
+        int start = (width - taken) / 2;
         boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
-        int searchLeft = rtl ? width - side - search : side;
-        int playerLeft = rtl ? side : width - side - player;
+        int searchLeft = rtl ? width - start - search : start;
+        int playerLeft = rtl ? searchLeft - gap - player : searchLeft + search + gap;
 
-        mSearch.setRoom(small);
+        mSearch.setRoom(search);
         mSearch.layout(searchLeft, top, searchLeft + search, top + pill);
         mPlayer.layout(playerLeft, top, playerLeft + player, top + pill);
 
@@ -209,7 +220,6 @@ public class AxHomeRow extends ViewGroup {
         private final TextPaint mText = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         private final String mLabel;
         private CharSequence mShortLabel;
-        private final float mLabelWidth;
         private int mRoom = -1;
 
         SearchPill(Context context) {
@@ -223,12 +233,11 @@ public class AxHomeRow extends ViewGroup {
             // In dp: the pill does not grow with the font size.
             mText.setTextSize(15f * d);
             mLabel = context.getString(R.string.abandoned_search);
-            mLabelWidth = mText.measureText(mLabel);
             mShortLabel = mLabel;
             setContentDescription(mLabel);
         }
 
-        /** Width of the pill beside the player. A longer word is cut for it. */
+        /** Width of the pill. A longer word is cut for it. */
         void setRoom(int room) {
             if (room == mRoom) return;
             mRoom = room;
@@ -248,17 +257,19 @@ public class AxHomeRow extends ViewGroup {
             float d = getResources().getDisplayMetrics().density;
             boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
             float cy = getHeight() / 2f;
-            float cx = rtl ? getWidth() - 23f * d : 23f * d;
+            // Magnifier and word are in the middle together.
+            float taken = 21f * d + mText.measureText(mShortLabel, 0, mShortLabel.length());
+            float start = (getWidth() - taken) / 2f;
+            float cx = rtl ? getWidth() - start - 6.5f * d : start + 6.5f * d;
             float r = 5.5f * d;
             canvas.drawCircle(cx - d, cy - d, r, mIcon);
             float a = r * 0.72f;
             canvas.drawLine(cx - d + a, cy - d + a, cx + 6f * d, cy + 6f * d, mIcon);
 
-            CharSequence label = mLabelWidth <= getWidth() - 52f * d ? mLabel : mShortLabel;
             float baseline = cy - (mText.ascent() + mText.descent()) / 2f;
             mText.setTextAlign(rtl ? Paint.Align.RIGHT : Paint.Align.LEFT);
-            canvas.drawText(label, 0, label.length(),
-                    rtl ? getWidth() - 38f * d : 38f * d, baseline, mText);
+            canvas.drawText(mShortLabel, 0, mShortLabel.length(),
+                    rtl ? getWidth() - start - 21f * d : start + 21f * d, baseline, mText);
         }
     }
 

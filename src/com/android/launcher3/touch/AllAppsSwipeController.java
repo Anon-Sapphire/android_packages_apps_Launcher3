@@ -321,14 +321,16 @@ public class AllAppsSwipeController extends AbstractStateChangeTouchController {
         if (opening) {
             fade = Interpolators.clampToProgress(LINEAR, byHand ? .02f : 0, byHand ? .3f : .15f);
         } else {
-            fade = Interpolators.clampToProgress(LINEAR, byHand ? .7f : .3f, byHand ? .98f : .8f);
+            fade = Interpolators.clampToProgress(LINEAR, byHand ? .5f : .35f, byHand ? .9f : .8f);
         }
-        Interpolator move = byHand ? LINEAR : opening ? EMPHASIZED_DECELERATE : DECELERATE_1_7;
+        // While it closes, the drawer makes its fade and its way out of the plain time.
+        Interpolator move = opening && !byHand ? EMPHASIZED_DECELERATE : LINEAR;
         config.setInterpolator(ANIM_VERTICAL_PROGRESS, move);
         config.setInterpolator(ANIM_WORKSPACE_FADE, fade);
         config.setInterpolator(ANIM_HOTSEAT_FADE, fade);
-        config.setInterpolator(ANIM_WORKSPACE_SCALE, move);
-        config.setInterpolator(ANIM_HOTSEAT_SCALE, move);
+        Interpolator scale = opening || byHand ? move : DECELERATE_1_7;
+        config.setInterpolator(ANIM_WORKSPACE_SCALE, scale);
+        config.setInterpolator(ANIM_HOTSEAT_SCALE, scale);
         // The dock may only jump while it can not be seen.
         config.setInterpolator(ANIM_HOTSEAT_TRANSLATE, opening
                 ? Interpolators.clampToProgress(FINAL_FRAME, 0, byHand ? .3f : .15f)

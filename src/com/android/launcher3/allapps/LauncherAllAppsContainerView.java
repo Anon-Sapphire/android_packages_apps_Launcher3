@@ -206,8 +206,18 @@ public class LauncherAllAppsContainerView extends ActivityAllAppsContainerView<L
     }
 
     @Override
-    public void setGroupedDrawerOpen(float open) {
-        if (mBoard != null) mBoard.setOpen(open);
+    public void setGroupedDrawerOpen(float open, float range) {
+        if (mBoard != null) mBoard.setOpen(open, range);
+    }
+
+    @Override
+    public void setGroupedDrawerByHand(boolean byHand) {
+        if (mBoard != null) mBoard.setByHand(byHand);
+    }
+
+    @Override
+    public boolean isGroupedDrawerSearching() {
+        return mBoard != null && mBoard.isSearching();
     }
 
     @Override

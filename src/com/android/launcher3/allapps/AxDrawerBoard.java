@@ -70,8 +70,9 @@ import java.util.Set;
  * The grouped app drawer: cards of apps that can be resized, moved, removed and added again.
  *
  * <p>Everything that moves is driven by springs that follow the finger and can turn around at any
- * moment. While the drawer opens or closes each card is one hardware layer, so a frame only moves
- * finished pictures. Nothing is drawn while nothing moves.
+ * moment. While the drawer opens each card is one hardware layer until it has arrived. An open
+ * drawer closes as one piece like the normal drawer: one layer that moves down and fades. So a
+ * frame only moves finished pictures. Nothing is drawn while nothing moves.
  *
  * <p>Lengths are in units of 1/1080 of the screen width, see {@link #u(float)}.
  */
@@ -147,7 +148,10 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
 
     private float mOpen;
     private boolean mUp = true;
-    private boolean mMoving;
+    /** The drawer was open and closes now, all cards together. */
+    private boolean mWhole;
+    private boolean mByHand;
+    private float mRange;
     private boolean mEditing;
     private boolean mSearching;
 
@@ -475,12 +479,22 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
 
     // ------------------------------------------------------------------ open, close, back
 
+    void setByHand(boolean byHand) {
+        mByHand = byHand;
+    }
+
     /** 0 is closed, 1 is open. Called for each step of the finger or the animation. */
-    void setOpen(float open) {
+    void setOpen(float open, float range) {
         open = clamp01(open);
+        mRange = range;
         if (open == mOpen) return;
         if (mOpen == 0) onStartOpening();
         if (mOpen == 1) updateRanks();
+        if (open == 0 || open == 1) {
+            setWhole(false);
+        } else if (mOpen == 1) {
+            setWhole(true);
+        }
         mUp = open > mOpen;
         mOpen = open;
         if (!mUp && open < .95f) {
@@ -495,7 +509,21 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
             if (mRefreshLater) refresh();
             return;
         }
-        kick();
+        if (mWhole && !mPosted) {
+            // Nothing else moves: the place of this frame is known, no need to wait for the next.
+            apply();
+        } else {
+            kick();
+        }
+    }
+
+    private void setWhole(boolean whole) {
+        if (whole == mWhole) return;
+        mWhole = whole;
+        mScroll.setLayerType(whole ? LAYER_TYPE_HARDWARE : LAYER_TYPE_NONE, null);
+        if (whole) return;
+        mScroll.setAlpha(1);
+        mScroll.setTranslationY(0);
     }
 
     private void onStartOpening() {
@@ -534,7 +562,6 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
         mShown.jump(1);
         mScroll.setScaleX(1);
         mScroll.setScaleY(1);
-        mScroll.setTranslationY(0);
     }
 
     /** The back gesture makes the cards a little smaller. */
@@ -543,10 +570,6 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
         mScroll.setPivotY(getHeight() / 2f);
         mScroll.setScaleX(scale);
         mScroll.setScaleY(scale);
-    }
-
-    void setPullBack(float translation) {
-        mScroll.setTranslationY(translation);
     }
 
     boolean isSearching() {
@@ -634,8 +657,9 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
         boolean opening = false;
         for (Card c : mCards.values()) {
             c.mOpenness.tune((mUp ? OPEN_STIFFNESS : CLOSE_STIFFNESS)[c.mRank], mUp ? .78f : 1f);
-            c.mOpenness.target = mOpen;
-            opening |= c.mOpenness.step(dt);
+            c.mOpenness.target = mWhole ? 1 : mOpen;
+            c.mOpening = c.mOpenness.step(dt);
+            opening |= c.mOpening;
             moving |= c.step(dt);
         }
         for (Popup p : new ArrayList<>(mPopups)) moving |= p.step(dt);
@@ -645,7 +669,6 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
             // The cards tremble as long as they can be moved.
             moving |= ValueAnimator.areAnimatorsEnabled();
         }
-        mMoving = opening || mOpen < 1 || mEdit.value > 0 || mShown.value < 1;
         apply();
         return moving || opening;
     }
@@ -653,16 +676,29 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
     private void apply() {
         float scrolled = mScroll.getScrollY() / mUnit - mShift.value;
         float bottom = getHeight() / mUnit;
-        float shown = smooth(mOpen, .16f, .5f) * mShown.value;
+        float gone = 1 - mOpen;
+        float shown = (mWhole ? 1 : smooth(mOpen, .16f, .5f)) * mShown.value;
         for (Card c : mCards.values()) c.apply(shown, scrolled, bottom);
         mContent.setTranslationY(u(mShift.value));
-        mBackdrop.show(smooth(mOpen, 0, .7f), 1 - clamp01(mShown.value));
+        float strips = smooth(mOpen, .5f, 1);
+        float pill = smooth(mOpen, .35f, .85f);
+        float pillDown = u(gone * 240);
+        float backdrop = smooth(mOpen, 0, .7f);
+        if (mWhole) {
+            // As the normal drawer: with the finger one to one, alone a short way with a fade.
+            strips = pill = 1 - (mByHand ? smooth(gone, .12f, .6f) : smooth(gone, 0, .5f));
+            backdrop = 1 - (mByHand ? smooth(gone, .35f, .95f) : smooth(gone, .2f, .9f));
+            pillDown = mRange * (mByHand ? gone : .22f * gone * (.4f + .6f * gone));
+            mScroll.setAlpha(pill);
+            mScroll.setTranslationY(pillDown);
+        }
+        mBackdrop.show(backdrop, 1 - clamp01(mShown.value));
 
-        float strips = smooth(mOpen, .5f, 1) * mShown.value;
+        strips *= mShown.value;
         mTopStrip.show(strips);
         mBottomStrip.show(strips);
-        float pill = smooth(mOpen, .35f, .85f) * mShown.value;
-        float pillDown = u((1 - mOpen) * 240 + (1 - mShown.value) * 60);
+        pill *= mShown.value;
+        pillDown += u((1 - mShown.value) * 60);
         mPill.setAlpha(pill);
         mPill.setTranslationY(pillDown);
         mPill.setVisibility(pill > 0 ? VISIBLE : INVISIBLE);
@@ -1289,6 +1325,8 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
         final Spring mPresence = new Spring(1, 380, .9f, .003f);
         final Spring mLift = new Spring(0, 420, .7f, .003f);
         int mRank;
+        /** Still on its way while the drawer opens. */
+        boolean mOpening;
         AxDrawerGroups.Group mGroup;
 
         private final List<AppIcon> mIcons = new ArrayList<>();
@@ -1583,14 +1621,18 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
             float alpha = smooth(open, .05f, .5f) * shown * clamp01(mPresence.value);
             boolean onScreen = y - scrolled < bottom + 60
                     && y - scrolled + mH.value + LABEL > -60;
-            if (alpha < .004f) {
+            // A card that ends below the screen has no need to be drawn on the way.
+            boolean ends = mY.value - scrolled < bottom + 60;
+            if (alpha < .004f || (!ends && open < 1)) {
                 setVisibility(INVISIBLE);
                 setLayer(false);
                 return;
             }
             setVisibility(VISIBLE);
-            setLayer(onScreen && !mSizing && !mIconsMoving
-                    && (mMoving || mPresence.value != 1 || mLift.value != 0));
+            // While all cards move as one, the layer of the whole list is enough.
+            boolean moves = mOpening || (!mWhole && mOpen < 1) || mEdit.value > 0
+                    || mShown.value < 1 || mPresence.value != 1 || mLift.value != 0;
+            setLayer(onScreen && !mSizing && !mIconsMoving && moves);
             setAlpha(alpha);
             float edit = clamp01(mEdit.value);
             float scale = (mix(.84f, 1, clamp01(open)) + Math.max(0, open - 1) * .35f)

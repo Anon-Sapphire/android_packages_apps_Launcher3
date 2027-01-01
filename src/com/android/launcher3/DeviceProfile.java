@@ -113,6 +113,8 @@ public class DeviceProfile {
 
     public boolean isPredictiveBackSwipe;
     public final boolean isQsbInline;
+    /** The small search and music pills take the place of the QSB and lie above the dock. */
+    private boolean mIsHomeRowAboveDock;
 
     // Device properties in current orientation
 
@@ -386,6 +388,8 @@ public class DeviceProfile {
                 mIsScalableGrid
         );
         mIsHotseatQsbEnabled = shouldEnableHotseatQsb(context);
+        mIsHomeRowAboveDock = mIsHotseatEnabled && mIsHotseatQsbEnabled && !isQsbInline
+                && !isTaskbarPresent && !isVerticalBarLayout() && AxHomeRow.isEnabled(context);
 
         if (!isVerticalBarLayout()) {
             // Have a little space between the inset and the QSB
@@ -610,6 +614,9 @@ public class DeviceProfile {
     }
 
     public int getHotseatQsbHeight() {
+        if (mIsHomeRowAboveDock) {
+            return AxHomeRow.getPillHeight(mMetrics) + 2 * getHotseatProfile().getQsbShadowHeight();
+        }
         return isHotseatQsbEnabled() ? getHotseatProfile().getQsbHeight() : 0;
     }
 
@@ -710,6 +717,7 @@ public class DeviceProfile {
     }
 
     private int getHotseatQsbVisualHeight() {
+        if (mIsHomeRowAboveDock) return AxHomeRow.getPillHeight(mMetrics);
         return isHotseatQsbEnabled() ? getHotseatProfile().getQsbVisualHeight() : 0;
     }
 
@@ -718,6 +726,7 @@ public class DeviceProfile {
     }
 
     private int getHotseatQsbSpace() {
+        if (mIsHomeRowAboveDock) return AxHomeRow.getDockGap(mMetrics);
         return isHotseatQsbEnabled() ? hotseatQsbSpace : 0;
     }
 
@@ -1363,7 +1372,7 @@ public class DeviceProfile {
                     (mDeviceProperties.getAvailableWidthPx() - (hotseatQsbWidth + iconExtraSpacePx))
                             / 2;
             hotseatBarPadding.set(sideSpacing,
-                    0,
+                    getHomeRowSpace(),
                     sideSpacing,
                     getHotseatBarBottomPadding());
         } else {
@@ -1378,7 +1387,7 @@ public class DeviceProfile {
                     hotseatAdjustment + mWorkspaceProfile.getWorkspacePadding().left
                             + mWorkspaceProfile.getCellLayoutPaddingPx().left
                             + mInsets.left,
-                    0,
+                    getHomeRowSpace(),
                     hotseatAdjustment + mWorkspaceProfile.getWorkspacePadding().right
                             + mWorkspaceProfile.getCellLayoutPaddingPx().right
                             + mInsets.right,
@@ -1448,7 +1457,7 @@ public class DeviceProfile {
         if (isQsbInline) {
             offsetY = getHotseatBarBottomPadding()
                     - ((getHotseatQsbHeight() - hotseatCellHeightPx) / 2);
-        } else if (isTaskbarPresent) { // QSB on top
+        } else if (isTaskbarPresent || mIsHomeRowAboveDock) { // QSB on top
             offsetY = hotseatBarSizePx - getHotseatQsbHeight()
                     + getHotseatQsbShadowHeight();
         } else {
@@ -1468,8 +1477,13 @@ public class DeviceProfile {
             return hotseatBarBottomSpacePx - (Math.abs(
                     hotseatCellHeightPx - getWorkspaceIconProfile().getIconSizePx()) / 2);
         } else {
-            return hotseatBarSizePx - hotseatCellHeightPx;
+            return hotseatBarSizePx - getHomeRowSpace() - hotseatCellHeightPx;
         }
+    }
+
+    /** Room at the top of the hotseat for the row above the dock. */
+    private int getHomeRowSpace() {
+        return mIsHomeRowAboveDock ? getHotseatQsbVisualHeight() + getHotseatQsbSpace() : 0;
     }
 
     /**

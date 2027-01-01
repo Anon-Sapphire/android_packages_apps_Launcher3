@@ -548,6 +548,8 @@ public class Hotseat extends CellLayout implements Insettable {
                 }
             } else if (!dp.isQsbInline && mQsb.getHeight() > 0 && mQsb.getTop() > minCy) {
                 maxAllowedBottom = Math.min(maxAllowedBottom, mQsb.getTop() - qsbGap);
+            } else if (!dp.isQsbInline && mQsb.getHeight() > 0 && mQsb.getBottom() < minCy) {
+                minAllowedTop = Math.max(minAllowedTop, mQsb.getBottom());
             }
         }
 

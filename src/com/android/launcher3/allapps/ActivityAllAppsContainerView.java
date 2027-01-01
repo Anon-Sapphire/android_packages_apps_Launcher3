@@ -506,8 +506,16 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
         return false;
     }
 
-    /** How far the grouped drawer is open, from 0 to 1. */
-    public void setGroupedDrawerOpen(float open) { }
+    /** How far the grouped drawer is open, from 0 to 1, and the way a finger has for that. */
+    public void setGroupedDrawerOpen(float open, float range) { }
+
+    /** Whether the finger moves the grouped drawer or an animation alone. */
+    public void setGroupedDrawerByHand(boolean byHand) { }
+
+    /** Whether the list of a search is in front of the cards. It moves as the normal drawer. */
+    public boolean isGroupedDrawerSearching() {
+        return false;
+    }
 
     /** Scale of the back gesture. Returns false if the whole drawer has to be scaled. */
     public boolean setGroupedDrawerBackScale(float scale) {

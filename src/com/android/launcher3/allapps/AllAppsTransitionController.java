@@ -245,10 +245,11 @@ public class AllAppsTransitionController
                 mLauncher.getStateManager().getCurrentStableState() == BACKGROUND_APP;
         // Allow apps panel to shift the full screen if coming from another app.
         float shiftRange = fromBackground ? mLauncher.getDeviceProfile().getDeviceProperties().getHeightPx() : mShiftRange;
-        // The cards of the grouped drawer move one by one, the drawer itself stays in its place.
+        // The cards of the grouped drawer move by themselves, the drawer stays in its place.
         boolean grouped = mAppsView.isGroupedDrawer();
-        getAppsViewProgressTranslationY().setValue(grouped ? 0 : mProgress * shiftRange);
-        if (grouped) mAppsView.setGroupedDrawerOpen(1 - progress);
+        getAppsViewProgressTranslationY().setValue(
+                grouped && !mAppsView.isGroupedDrawerSearching() ? 0 : mProgress * shiftRange);
+        if (grouped) mAppsView.setGroupedDrawerOpen(1 - progress, shiftRange);
         mLauncher.onAllAppsTransition(1 - progress);
         if (mHomeClock != null) mHomeClock.setDrawerProgress(progress);
 
@@ -406,6 +407,7 @@ public class AllAppsTransitionController
             return;
         }
 
+        mAppsView.setGroupedDrawerByHand(config.isUserControlled());
         // need to decide depending on the release velocity
         Interpolator verticalProgressInterpolator = config.getInterpolator(ANIM_VERTICAL_PROGRESS,
                 config.isUserControlled() ? LINEAR : DECELERATE_1_7);

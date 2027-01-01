@@ -40,6 +40,7 @@ import android.annotation.SuppressLint;
 import android.appwidget.AppWidgetHostView;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -63,6 +64,7 @@ import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewDebug;
+import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.WindowInsets;
 import android.view.accessibility.AccessibilityEvent;
@@ -82,6 +84,7 @@ import androidx.core.content.res.ResourcesCompat;
 import com.android.launcher3.AbstractFloatingView;
 import com.android.launcher3.AxLauncherSceneBooster;
 import com.android.launcher3.Alarm;
+import com.android.launcher3.BubbleTextView;
 import com.android.launcher3.CellLayout;
 import com.android.launcher3.DeviceProfile;
 import com.android.launcher3.DragSource;
@@ -97,6 +100,7 @@ import com.android.launcher3.accessibility.AccessibleDragListenerAdapter;
 import com.android.launcher3.accessibility.FolderAccessibilityHelper;
 import com.android.launcher3.anim.KeyboardInsetAnimationCallback;
 import com.android.launcher3.anim.RevealOutlineAnimation;
+import com.android.launcher3.apppairs.AppPairIcon;
 import com.android.launcher3.compat.AccessibilityManagerCompat;
 import com.android.launcher3.config.FeatureFlags;
 import com.android.launcher3.dagger.LauncherComponentProvider;
@@ -116,6 +120,7 @@ import com.android.launcher3.model.data.WorkspaceItemInfo;
 import com.android.launcher3.pageindicators.PageIndicatorDots;
 import com.android.launcher3.pageindicators.PaginationArrow;
 import com.android.launcher3.util.LauncherBindableItemsContainer;
+import com.android.launcher3.util.Themes;
 import com.android.launcher3.util.Thunk;
 import com.android.launcher3.views.ActivityContext;
 import com.android.launcher3.views.BaseDragLayer;
@@ -768,7 +773,9 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
         Folder openFolder = getOpen(mActivityContext);
         closeOpenFolder(openFolder);
 
+        applyOpenStyle();
         mContent.bindItems(items);
+        if (mFullOpen || mWhiteText) whitenText();
         mContent.setCanAnnouncePageDescriptionForFolder(true);
         centerAboutIcon();
         mItemsInvalidated = true;
@@ -809,7 +816,8 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
 
         AnimatorSet animatorSet = getFolderAnimationManager()
                 .createAnimatorSet(/* isOpening */ true);
-        if (isAxGlassFolder()) animatorSet.play(axBackdropAnimator(true));
+        if (isAxGlassFolder() || mFullOpen) animatorSet.play(axBackdropAnimator(true));
+        if (mFolderIcon.hasCover()) animatorSet.play(coverAnimator(true));
 
         animatorSet.addListener(new AnimatorListenerAdapter() {
             @Override
@@ -898,7 +906,8 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
     }
 
     private FolderAnimationCreator getFolderAnimationManager() {
-        boolean shouldUseSpringMotion = Flags.enableLauncherIconShapes()
+        boolean shouldUseSpringMotion = !usesOwnMotion()
+                && Flags.enableLauncherIconShapes()
                 && Flags.enableExpressiveFolderExpansion();
         if (shouldUseSpringMotion) {
             ShapeDelegate shapeDelegate =
@@ -984,7 +993,8 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
         cancelRunningAnimations();
         AnimatorSet animatorSet = getFolderAnimationManager()
                 .createAnimatorSet(/* isOpening */ false);
-        if (isAxGlassFolder()) animatorSet.play(axBackdropAnimator(false));
+        if (isAxGlassFolder() || mFullOpen) animatorSet.play(axBackdropAnimator(false));
+        if (mFolderIcon.hasCover()) animatorSet.play(coverAnimator(false));
 
         animatorSet.addListener(new AnimatorListenerAdapter() {
             @Override
@@ -1022,6 +1032,7 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
     private void closeComplete(boolean wasAnimated) {
         // TODO: Clear all active animations.
         mAxBackdrop = 0f;
+        mCoverAlpha = 0f;
         mBlurSurface.release();
         BaseDragLayer parent = (BaseDragLayer) getParent();
         if (parent != null) {
@@ -1312,6 +1323,11 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
         int width = getFolderWidth();
         int height = getFolderHeight();
 
+        if (mFullOpen) {
+            placeFullOpen(lp, parent, width, height);
+            return;
+        }
+
         parent.getDescendantRectRelativeToSelf(mFolderIcon, sTempRect);
         int centerX = sTempRect.centerX();
         int centerY = sTempRect.centerY();
@@ -1338,6 +1354,106 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
 
         mBackground.setBounds(0, 0, width, height);
     }
+
+    /** Open on the whole screen: a large title, larger icons and no panel. */
+    private boolean mFullOpen;
+    private boolean mWhiteText;
+    private float mOpenScale = 1f;
+    /** 1: the cover of the icon lies over the panel. */
+    private float mCoverAlpha;
+
+    public boolean isFullOpen() {
+        return mFullOpen;
+    }
+
+    /** Size of the open folder compared with a panel. */
+    float getOpenScale() {
+        return mOpenScale;
+    }
+
+    /** Height of the title if it is above the icons. */
+    int getTitleAboveHeight() {
+        return mFullOpen ? mFooterHeight : 0;
+    }
+
+    /** The folder moves with a spring if it has one of the styles from the settings. */
+    boolean usesOwnMotion() {
+        return mFullOpen || mFolderIcon != null && mFolderIcon.usesWorkspacePreviewLayout()
+                && !AxFolderStyle.isGrid(getContext());
+    }
+
+    private void applyOpenStyle() {
+        boolean full = AxFolderStyle.opensFull(getContext(), mInfo);
+        if (!full) {
+            mOpenScale = 1f;
+            setScaleX(1f);
+            setScaleY(1f);
+        }
+        if (full == mFullOpen) return;
+        mFullOpen = full;
+        DeviceProfile dp = mActivityContext.getDeviceProfile();
+        int footer = dp.getFolderProfile().getFooterHeightPx();
+        float title = dp.getFolderProfile().getLabelTextSizePx();
+        if (full) {
+            title = Math.max(title, TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 27f,
+                    getResources().getDisplayMetrics()));
+            footer = Math.max(footer, Math.round(title * 2.2f));
+        }
+        mFooterHeight = footer;
+        mFolderName.setTextSize(TypedValue.COMPLEX_UNIT_PX, title);
+        ViewGroup.LayoutParams lp = mFooter.getLayoutParams();
+        lp.height = footer;
+        // The order of the children is the order from top to bottom.
+        removeView(mFooter);
+        addView(mFooter, full ? 0 : getChildCount(), lp);
+    }
+
+    /** The blurred wallpaper is dark, whatever the theme is. */
+    private void whitenText() {
+        mWhiteText = mFullOpen;
+        int text = mFullOpen ? Color.WHITE
+                : Themes.getAttrColor(getContext(), R.attr.folderTextColor);
+        mFolderName.setTextColor(text);
+        mFolderName.setHintTextColor(mFullOpen ? 0xB3FFFFFF
+                : Themes.getAttrColor(getContext(), R.attr.folderHintTextColor));
+        mContent.iterateOverItems((info, item) -> {
+            if (item instanceof BubbleTextView icon) icon.setTextColor(text);
+            else if (item instanceof AppPairIcon pair) pair.getTitleTextView().setTextColor(text);
+            return false;
+        });
+    }
+
+    private void placeFullOpen(BaseDragLayer.LayoutParams lp, View parent, int width, int height) {
+        int room = parent.getWidth();
+        int tall = parent.getHeight();
+        float scale = Math.min(room * 0.94f / width, tall * 0.74f / height);
+        // Never so large that the icons get soft, and never outside of the screen.
+        mOpenScale = Math.min(1.25f, scale);
+        setPivotX(0f);
+        setPivotY(0f);
+        setScaleX(mOpenScale);
+        setScaleY(mOpenScale);
+        lp.width = width;
+        lp.height = height;
+        lp.x = Math.round((room - width * mOpenScale) / 2f);
+        lp.y = Math.round((tall - height * mOpenScale) * 0.42f);
+        mBackground.setBounds(0, 0, width, height);
+    }
+
+    private android.animation.Animator coverAnimator(boolean opening) {
+        android.animation.ValueAnimator a = android.animation.ValueAnimator.ofFloat(
+                opening ? 1f : mCoverAlpha, opening ? 0f : 1f);
+        if (opening) mCoverAlpha = 1f;
+        a.setDuration(opening ? 180 : 150);
+        if (!opening) a.setStartDelay(150);
+        a.addUpdateListener(v -> {
+            mCoverAlpha = (float) v.getAnimatedValue();
+            invalidate();
+        });
+        return a;
+    }
+
+    private final android.graphics.RectF mCoverBounds = new android.graphics.RectF();
 
     protected int getContentAreaHeight() {
         int height = Math.min(getMaxContentAreaHeight(),
@@ -1549,8 +1665,8 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
                 // correctly.
                 float scaleX = getScaleX();
                 float scaleY = getScaleY();
-                setScaleX(1.0f);
-                setScaleY(1.0f);
+                setScaleX(mOpenScale);
+                setScaleY(mOpenScale);
                 launcher.getDragLayer().animateViewIntoPosition(d.dragView, currentDragView, null);
                 setScaleX(scaleX);
                 setScaleY(scaleY);
@@ -1561,6 +1677,7 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
 
             mItemsInvalidated = true;
             rearrangeChildren();
+            if (mFullOpen) whitenText();
 
             // Temporarily suppress the listener, as we did all the work already here.
             executeWithContentUpdateSuppressed(() -> addFolderContent(si, mEmptyCellRank, false));
@@ -1933,7 +2050,7 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
     @Override
     protected void dispatchDraw(Canvas canvas) {
         boolean drewBlur = false;
-        if (ENABLE_FOLDER_BLUR && !isAxGlassFolder() && mBlurSurface.isActive()
+        if (ENABLE_FOLDER_BLUR && !isAxGlassFolder() && !mFullOpen && mBlurSurface.isActive()
                 && getWidth() > 0 && getHeight() > 0) {
             if (computeBlurGeometry(mBackground.getCornerRadius())) {
                 drewBlur = mBlurSurface.drawRect(canvas,
@@ -1957,6 +2074,15 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
     }
 
     private void drawFolderBackground(Canvas canvas, boolean drewBlur) {
+        if (!mFullOpen) drawPanel(canvas, drewBlur);
+        if (mCoverAlpha > 0f && mFolderIcon != null) {
+            mCoverBounds.set(0, 0, getWidth(), getHeight());
+            mFolderIcon.getCover().drawFill(canvas, mInfo, mCoverBounds, null,
+                    Math.round(255 * Math.min(1f, mCoverAlpha)));
+        }
+    }
+
+    private void drawPanel(Canvas canvas, boolean drewBlur) {
         // Liquid glass: frosted panel from the prepared wallpaper texture, no live blur.
         if (isAxGlassFolder() && com.android.launcher3.axion.glass.AxGlass.drawPanel(canvas, this,
                 mBackground.getBounds(), mBackground.getCornerRadius())) {
@@ -1987,7 +2113,7 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
     private android.animation.Animator axBackdropAnimator(boolean opening) {
         android.animation.ValueAnimator a = android.animation.ValueAnimator.ofFloat(
                 opening ? mAxBackdrop : mAxBackdrop, opening ? 1f : 0f);
-        a.setDuration(opening ? 260 : 200);
+        a.setDuration(mFullOpen ? (opening ? 320 : 280) : opening ? 260 : 200);
         a.addUpdateListener(v -> {
             mAxBackdrop = (float) v.getAnimatedValue();
             if (getParent() instanceof View p) p.invalidate();

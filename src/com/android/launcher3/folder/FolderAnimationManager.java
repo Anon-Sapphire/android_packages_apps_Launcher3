@@ -81,13 +81,16 @@ public class FolderAnimationManager implements FolderAnimationCreator {
 
     private boolean mIsOpening;
 
-    private final int mDuration;
-    private final int mDelay;
+    private static final int SPRING_OPEN_DURATION = 420;
+    private static final int SPRING_CLOSE_DURATION = 320;
 
-    private final Interpolator mFolderOpenInterpolator;
-    private final Interpolator mFolderCloseInterpolator;
-    private final Interpolator mLargeFolderPreviewItemOpenInterpolator;
-    private final Interpolator mLargeFolderPreviewItemCloseInterpolator;
+    private int mDuration;
+    private int mDelay;
+
+    private Interpolator mFolderOpenInterpolator;
+    private Interpolator mFolderCloseInterpolator;
+    private Interpolator mLargeFolderPreviewItemOpenInterpolator;
+    private Interpolator mLargeFolderPreviewItemCloseInterpolator;
 
     private final PreviewItemDrawingParams mTmpParams = new PreviewItemDrawingParams(0, 0, 0);
     private final FolderGridOrganizer mPreviewVerifier;
@@ -138,6 +141,19 @@ public class FolderAnimationManager implements FolderAnimationCreator {
     @Override
     public AnimatorSet createAnimatorSet(boolean isOpening) {
         mIsOpening = isOpening;
+        if (mFolder.usesOwnMotion()) {
+            // The panel and the icons move together with the same spring.
+            mDuration = isOpening ? SPRING_OPEN_DURATION : SPRING_CLOSE_DURATION;
+            mDelay = 0;
+            mFolderOpenInterpolator = AxFolderStyle.spring(6.1f);
+            mFolderCloseInterpolator = AxFolderStyle.spring(5.2f);
+            mLargeFolderPreviewItemOpenInterpolator = mFolderOpenInterpolator;
+            mLargeFolderPreviewItemCloseInterpolator = mFolderCloseInterpolator;
+        }
+        // A folder that is open on the whole screen is drawn larger. All sizes in the folder are
+        // those without that, only its place is in pixels of the screen.
+        final float openScale = mFolder.getOpenScale();
+        final int titleAbove = mFolder.getTitleAboveHeight();
         final BaseDragLayer.LayoutParams lp =
                 (BaseDragLayer.LayoutParams) mFolder.getLayoutParams();
         mFolderIcon.getPreviewItemManager().recomputePreviewDrawingParams();
@@ -150,6 +166,8 @@ public class FolderAnimationManager implements FolderAnimationCreator {
 
         float scaleRelativeToDragLayer = mFolder.mActivityContext.getDragLayer()
                 .getDescendantRectRelativeToSelf(mFolderIcon, folderIconPos);
+        final float scaleToScreen = scaleRelativeToDragLayer;
+        scaleRelativeToDragLayer /= openScale;
 
         mPreviewBackground.getScaledBounds(scaledBackgroundBounds);
         float initialBackgroundWidth =
@@ -164,7 +182,11 @@ public class FolderAnimationManager implements FolderAnimationCreator {
         if (mFolderIcon.usesWorkspacePreviewLayout()) {
             workspacePreviewSnapshot = mFolderIcon.getPreviewItemManager()
                     .calculateWorkspacePreviewSnapshotForPage(mContent.getCurrentPage());
-            if (workspacePreviewSnapshot.getItems().isEmpty()) {
+            if (mFolderIcon.hasCover()) {
+                // No icon to start from: the whole folder grows out of the cover.
+                previewSize = scaledBackgroundBounds.width() / lp.width
+                        * getBubbleTextView(itemsInPreview.get(0)).getIconSize();
+            } else if (workspacePreviewSnapshot.getItems().isEmpty()) {
                 previewSize = mFolderIcon.getPreviewItemManager().mIconSize;
             } else {
                 previewSize = workspacePreviewSnapshot.getItems().get(0).getBounds().width();
@@ -201,11 +223,11 @@ public class FolderAnimationManager implements FolderAnimationCreator {
         final int paddingOffsetY = (int) (mContent.getPaddingTop() * initialScale);
 
         int initialX = folderIconPos.left + mFolder.getPaddingLeft()
-                + Math.round(scaledBackgroundBounds.left * scaleRelativeToDragLayer)
-                - paddingOffsetX - previewItemOffsetX;
+                + Math.round(scaledBackgroundBounds.left * scaleToScreen)
+                - Math.round((paddingOffsetX + previewItemOffsetX) * openScale);
         int initialY = folderIconPos.top + mFolder.getPaddingTop()
-                + Math.round(scaledBackgroundBounds.top * scaleRelativeToDragLayer)
-                - paddingOffsetY;
+                + Math.round(scaledBackgroundBounds.top * scaleToScreen)
+                - Math.round((paddingOffsetY + titleAbove) * openScale);
         final float xDistance = initialX - lp.x;
         final float yDistance = initialY - lp.y;
 
@@ -219,9 +241,9 @@ public class FolderAnimationManager implements FolderAnimationCreator {
         // Set up the reveal animation that clips the Folder.
         int totalOffsetX = paddingOffsetX + previewItemOffsetX;
         Rect startRect = new Rect(totalOffsetX,
-                paddingOffsetY,
+                titleAbove + paddingOffsetY,
                 Math.round((totalOffsetX + initialBackgroundWidth)),
-                Math.round((paddingOffsetY + initialBackgroundHeight)));
+                Math.round((titleAbove + paddingOffsetY + initialBackgroundHeight)));
         Rect endRect = new Rect(0, 0, lp.width, lp.height);
         float initialRadius = mPreviewBackground.getDrawnCornerRadius()
                 * scaleRelativeToDragLayer;
@@ -282,9 +304,9 @@ public class FolderAnimationManager implements FolderAnimationCreator {
                 * EXTRA_FOLDER_REVEAL_RADIUS_PERCENTAGE);
         Rect contentStart = new Rect(
                 (int) (left + (startRect.left / initialScale)) - extraRadius,
-                (int) (startRect.top / initialScale) - extraRadius,
+                (int) ((startRect.top - titleAbove) / initialScale) - extraRadius,
                 (int) (left + (startRect.right / initialScale)) + extraRadius,
-                (int) (startRect.bottom / initialScale) + extraRadius);
+                (int) ((startRect.bottom - titleAbove) / initialScale) + extraRadius);
         Rect contentEnd = new Rect(left, 0, left + lp.width, lp.height);
         // animated contents of folder with the folder background
         play(a, shapeDelegate.createRevealAnimator(
@@ -300,7 +322,8 @@ public class FolderAnimationManager implements FolderAnimationCreator {
         float normalHeight = mFolder.getContentAreaHeight();
         float scaledHeight = normalHeight * initialScale;
         float diff = normalHeight - scaledHeight;
-        play(a, getAnimator(mFolder.mFooter, View.TRANSLATION_Y, -diff, 0f));
+        play(a, getAnimator(mFolder.mFooter, View.TRANSLATION_Y,
+                titleAbove > 0 ? 0f : -diff, 0f));
 
         // Animate the elevation midway so that the shadow is not noticeable in the background.
         int midDuration = mDuration / 2;

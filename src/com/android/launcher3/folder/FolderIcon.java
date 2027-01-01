@@ -294,6 +294,18 @@ public class FolderIcon extends FrameLayout implements FloatingIconViewCompanion
                 && mInfo.container == LauncherSettings.Favorites.CONTAINER_DESKTOP;
     }
 
+    private AxFolderCover mCover;
+
+    /** Whether a cover hides the icons of this folder. */
+    boolean hasCover() {
+        return usesWorkspacePreviewLayout() && AxFolderStyle.isCover(getContext());
+    }
+
+    AxFolderCover getCover() {
+        if (mCover == null) mCover = new AxFolderCover();
+        return mCover;
+    }
+
     void updateTextVisibility() {
         boolean show = shouldShowFolderName();
         boolean isAllApps = AxFolderExt.isAllAppsFolder(mInfo);
@@ -340,6 +352,11 @@ public class FolderIcon extends FrameLayout implements FloatingIconViewCompanion
         mPreviewLayoutRule = new ClippedFolderIconLayoutRule();
         mPreviewItemManager = new PreviewItemManager(this);
         mPrefListener = key -> {
+            if (AxFolderStyle.isIconKey(key)) {
+                // After the kept values were thrown away, whichever listener comes first.
+                post(this::onPreviewSettingsChanged);
+                return;
+            }
             if (SHOW_DESKTOP_LABELS.getSharedPrefKey().equals(key)
                     || SHOW_DRAWER_LABELS.getSharedPrefKey().equals(key)) {
                 updateTextVisibility();
@@ -544,6 +561,11 @@ public class FolderIcon extends FrameLayout implements FloatingIconViewCompanion
     }
 
     public void performDestroyAnimation(Runnable onCompleteRunnable) {
+        if (hasCover()) {
+            // There is no icon that could grow.
+            if (onCompleteRunnable != null) onCompleteRunnable.run();
+            return;
+        }
         // This will animate the final item in the preview to be full size.
         mPreviewItemManager.createFirstItemAnimation(true /* reverse */, onCompleteRunnable)
                 .start();
@@ -1181,7 +1203,7 @@ public class FolderIcon extends FrameLayout implements FloatingIconViewCompanion
     @Override
     protected void dispatchDraw(Canvas canvas) {
         boolean drewBlur = false;
-        boolean canBlur = ENABLE_FOLDER_BLUR && !mBackground.drawingDelegated() && mBackgroundIsVisible;
+        boolean canBlur = ENABLE_FOLDER_BLUR && !hasCover() && !mBackground.drawingDelegated() && mBackgroundIsVisible;
         if (canBlur && getLayerType() != View.LAYER_TYPE_HARDWARE) {
             mBackground.getDrawnShapePath(mBlurPath);
             drewBlur = getBlurSurface().drawPath(canvas, mBlurPath,
@@ -1563,7 +1585,9 @@ public class FolderIcon extends FrameLayout implements FloatingIconViewCompanion
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        LauncherPrefs.get(getContext()).addListener(mPrefListener, SHOW_DESKTOP_LABELS, SHOW_DRAWER_LABELS);
+        LauncherPrefs.get(getContext()).addListener(mPrefListener, SHOW_DESKTOP_LABELS, SHOW_DRAWER_LABELS,
+                com.android.launcher3.LauncherPrefsExt.FOLDER_LAYOUT,
+                com.android.launcher3.LauncherPrefsExt.FOLDER_SHAPE);
     }
 
     @Override
@@ -1571,7 +1595,9 @@ public class FolderIcon extends FrameLayout implements FloatingIconViewCompanion
         if (mPressScaleAnimator != null) {
             mPressScaleAnimator.cancel();
         }
-        LauncherPrefs.get(getContext()).removeListener(mPrefListener, SHOW_DESKTOP_LABELS, SHOW_DRAWER_LABELS);
+        LauncherPrefs.get(getContext()).removeListener(mPrefListener, SHOW_DESKTOP_LABELS, SHOW_DRAWER_LABELS,
+                com.android.launcher3.LauncherPrefsExt.FOLDER_LAYOUT,
+                com.android.launcher3.LauncherPrefsExt.FOLDER_SHAPE);
         super.onDetachedFromWindow();
     }
 

@@ -433,6 +433,15 @@ object LauncherPrefsExt {
     /** How much colour the liquid glass has: 0 clear, 100 tinted. */
     @JvmField val LIQUID_GLASS_TINT =
         backedUpItem("pref_liquid_glass_tint", 50, EncryptionType.SECURE_SETTINGS)
+    /** The four styles below: see AxFolderStyle for their values. */
+    @JvmField val FOLDER_LAYOUT =
+        backedUpItem("pref_folder_layout", "grid", EncryptionType.SECURE_SETTINGS)
+    @JvmField val FOLDER_SHAPE =
+        backedUpItem("pref_ax_folder_shape", "default", EncryptionType.SECURE_SETTINGS)
+    @JvmField val FOLDER_OPEN_STYLE =
+        backedUpItem("pref_folder_open_style", "panel", EncryptionType.SECURE_SETTINGS)
+    @JvmField val DOCK_STYLE =
+        backedUpItem("pref_dock_style", "capsule", EncryptionType.SECURE_SETTINGS)
     @JvmField val SLEEP_GESTURE =
         backedUpItem("pref_sleep_gesture", false, EncryptionType.SECURE_SETTINGS)
     /** Plays an animation before double tap to sleep turns the screen off. */
@@ -512,6 +521,10 @@ object LauncherPrefsExt {
         WALLPAPER_CAROUSEL_LOCKSCREEN,
         ICON_LANDING_IMPACT,
         LIQUID_GLASS_TINT,
+        FOLDER_LAYOUT,
+        FOLDER_SHAPE,
+        FOLDER_OPEN_STYLE,
+        DOCK_STYLE,
         ICON_PACK_PACKAGE,
         THEMED_ICONS_ENABLED,
         THEMED_ICON_PACK,

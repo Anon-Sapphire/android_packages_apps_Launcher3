@@ -35,6 +35,7 @@ import androidx.dynamicanimation.animation.FloatValueHolder;
 import androidx.dynamicanimation.animation.SpringAnimation;
 import androidx.dynamicanimation.animation.SpringForce;
 
+import com.android.launcher3.AxDockBackground;
 import com.android.launcher3.LauncherPrefsExt;
 import com.android.launcher3.R;
 import com.android.launcher3.axion.glass.AxGlass;
@@ -53,6 +54,7 @@ public class AxHomeRow extends ViewGroup {
     private static final String TAG = "AxHomeRow";
     private static final int INK = 0xF2FFFFFF;
     private static final int PLAIN_FILL = 0x59000000;
+    private static final int INSIDE_FILL = 0x33000000;
     private static final int PLAIN_RIM = 0x23FFFFFF;
 
     private static final float HEIGHT_DP = 36f;
@@ -118,7 +120,8 @@ public class AxHomeRow extends ViewGroup {
 
     private void updateBackground(View pill) {
         Drawable glass = null;
-        if (AxGlass.isEnabled(getContext())) {
+        boolean inside = AxDockBackground.holdsSearch(getContext());
+        if (!inside && AxGlass.isEnabled(getContext())) {
             glass = AxGlass.background(pill, AxGlassStyle.Companion.getROW());
         } else {
             AxGlass.clearBackground(pill);
@@ -127,12 +130,13 @@ public class AxHomeRow extends ViewGroup {
             if (pill.getBackground() != glass) pill.setBackground(glass);
             return;
         }
-        if (pill.getBackground() instanceof GradientDrawable) return;
-        GradientDrawable plain = new GradientDrawable();
-        plain.setColor(PLAIN_FILL);
+        GradientDrawable plain = pill.getBackground() instanceof GradientDrawable old
+                ? old : new GradientDrawable();
+        // On the plate of the dock only a light field, no glass on glass.
+        plain.setColor(inside ? INSIDE_FILL : PLAIN_FILL);
         plain.setStroke(Math.max(1, Math.round(mDensity)), PLAIN_RIM);
         plain.setCornerRadius(1000f * mDensity);
-        pill.setBackground(plain);
+        if (pill.getBackground() != plain) pill.setBackground(plain);
     }
 
     @Override

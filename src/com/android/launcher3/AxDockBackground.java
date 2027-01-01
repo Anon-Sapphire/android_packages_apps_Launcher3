@@ -8,10 +8,14 @@ import android.content.ComponentCallbacks;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.view.View.OnLayoutChangeListener;
 import android.view.View;
 import android.view.ViewGroup;
 
+import com.android.launcher3.folder.AxFolderStyle;
 import com.android.launcher3.qsb.AxHomeRow;
 import com.android.quickstep.cos.CosSettings;
 
@@ -74,11 +78,29 @@ public final class AxDockBackground {
             row.updateBackgrounds();
         }
         View icons = hotseat.getShortcutsAndWidgets();
+        if (!(icons.getTag(R.id.dock_plate) instanceof OnLayoutChangeListener)) {
+            // The plate can be larger than the row of icons, so it follows the whole dock.
+            OnLayoutChangeListener moved = (v, l, t, r, b, ol, ot, or, ob) -> {
+                if (l != ol || t != ot || r != or || b != ob) placePlate(hotseat);
+            };
+            icons.setTag(R.id.dock_plate, moved);
+            icons.addOnLayoutChangeListener(moved);
+            hotseat.addOnLayoutChangeListener(moved);
+            if (hotseat.getQsb() != null) hotseat.getQsb().addOnLayoutChangeListener(moved);
+        }
         if (LauncherPrefs.get(hotseat.getContext())
                 .get(LauncherPrefsExt.WORKSPACE_DOCK_BACKGROUND)) {
             // Hotseat draws its own dock bar; two plates on top of each other look wrong.
             com.android.launcher3.axion.glass.AxGlass.clearBackground(icons);
             if (icons.getBackground() != null) icons.setBackground(null);
+            icons.forceHasOverlappingRendering(true);
+            return;
+        }
+        String style = style(hotseat);
+        if (AxFolderStyle.DOCK_CLEAR.equals(style)) {
+            com.android.launcher3.axion.glass.AxGlass.clearBackground(icons);
+            if (icons.getBackground() != null) icons.setBackground(null);
+            icons.forceHasOverlappingRendering(true);
             return;
         }
         if (!hotseat.isHasVerticalHotseat()
@@ -88,6 +110,7 @@ public final class AxDockBackground {
                             com.android.launcher3.axion.glass.AxGlassStyle.Companion.getDOCK());
             if (glass != null) {
                 if (icons.getBackground() != glass) icons.setBackground(glass);
+                placePlate(hotseat);
                 return;
             }
         } else {
@@ -97,12 +120,12 @@ public final class AxDockBackground {
                 && CosSettings.dockBackground(hotseat.getContext());
         if (!enabled) {
             if (icons.getBackground() != null) icons.setBackground(null);
+            icons.forceHasOverlappingRendering(true);
             return;
         }
         boolean night = (hotseat.getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        GradientDrawable panel = icons.getBackground() instanceof GradientDrawable g
-                ? g : new GradientDrawable();
+        Plate panel = icons.getBackground() instanceof Plate g ? g : new Plate();
         // Lunaris appseat_color (wallpaper neutral 50 / 900) at its default 40 % opacity,
         // capsule shape and a 1dp light rim.
         int base = hotseat.getContext().getColor(night
@@ -111,8 +134,101 @@ public final class AxDockBackground {
                 Color.red(base), Color.green(base), Color.blue(base)));
         float density = hotseat.getResources().getDisplayMetrics().density;
         panel.setStroke(Math.max(1, Math.round(density)), Color.argb(35, 255, 255, 255));
-        // Larger than half of any dock height, so the ends are fully round.
-        panel.setCornerRadius(CAPSULE_RADIUS_DP * density);
         if (icons.getBackground() != panel) icons.setBackground(panel);
+        placePlate(hotseat);
+    }
+
+    /** The chosen style, always the capsule in the upright dock of a phone on its side. */
+    private static String style(Hotseat hotseat) {
+        return hotseat.isHasVerticalHotseat()
+                ? AxFolderStyle.DOCK_CAPSULE : AxFolderStyle.dock(hotseat.getContext());
+    }
+
+    /** Whether the search row lies on the plate of the dock. */
+    public static boolean holdsSearch(Context context) {
+        return AxFolderStyle.DOCK_SEARCH.equals(AxFolderStyle.dock(context))
+                && !LauncherPrefs.get(context).get(LauncherPrefsExt.WORKSPACE_DOCK_BACKGROUND);
+    }
+
+    /** Sets the size and the corners of the plate for the style and the place of the icons. */
+    private static void placePlate(Hotseat hotseat) {
+        View icons = hotseat.getShortcutsAndWidgets();
+        Drawable plate = icons.getBackground();
+        int width = icons.getWidth();
+        int height = icons.getHeight();
+        if (plate == null || width <= 0 || height <= 0) return;
+        float d = hotseat.getResources().getDisplayMetrics().density;
+        // Larger than half of any dock height, so the ends are fully round.
+        float radius = CAPSULE_RADIUS_DP * d;
+        float curve = 0f;
+        Rect more = new Rect();
+        switch (style(hotseat)) {
+            case AxFolderStyle.DOCK_ROUNDED -> {
+                radius = 24f * d;
+                curve = 2.6f;
+            }
+            case AxFolderStyle.DOCK_FULL -> {
+                int out = Math.round(3f * d);
+                int room = hotseat.getParent() instanceof View p && p.getWidth() > 0
+                        ? p.getWidth() : hotseat.getWidth();
+                int left = hotseat.getLeft() + icons.getLeft();
+                more.set(Math.max(0, left + out), Math.round(11f * d),
+                        Math.max(0, room - left - width + out),
+                        Math.max(0, hotseat.getHeight() - icons.getBottom() + Math.round(8f * d)));
+                radius = 28f * d;
+                curve = 2.6f;
+            }
+            case AxFolderStyle.DOCK_SEARCH -> {
+                View search = hotseat.getQsb();
+                radius = 32f * d;
+                curve = 2.6f;
+                if (search != null && search.getVisibility() == View.VISIBLE
+                        && search.getHeight() > 0) {
+                    int top = search.getTop();
+                    int bottom = search.getBottom();
+                    if (search instanceof ViewGroup g && g.getChildAt(0) instanceof AxHomeRow) {
+                        // The pills are in the middle of a row that can be higher.
+                        int pill = AxHomeRow.getPillHeight(
+                                hotseat.getResources().getDisplayMetrics());
+                        int spare = Math.max(0, (bottom - top - pill) / 2);
+                        top += spare;
+                        bottom -= spare;
+                    }
+                    int edge = Math.round(12f * d);
+                    more.top = Math.max(0, icons.getTop() - top + edge);
+                    more.bottom = Math.max(0, bottom - icons.getBottom() + edge);
+                    more.left = Math.max(0, icons.getLeft() - search.getLeft());
+                    more.right = Math.max(0, search.getRight() - icons.getRight());
+                }
+            }
+            default -> { }
+        }
+        if (plate instanceof Plate p) {
+            p.setCornerRadius(radius);
+            p.setMore(more, width, height);
+        } else {
+            com.android.launcher3.axion.glass.AxGlass.setPlate(icons, radius, curve, more);
+        }
+        // While the icons fade, they are put together in a picture of their own size. A larger
+        // plate would be cut off in it.
+        icons.forceHasOverlappingRendering(more.left + more.top + more.right + more.bottom == 0);
+        icons.invalidate();
+    }
+
+    /** A plain plate that can be larger than the view it is the background of. */
+    private static final class Plate extends GradientDrawable {
+        private final Rect mMore = new Rect();
+
+        void setMore(Rect more, int width, int height) {
+            if (mMore.equals(more)) return;
+            mMore.set(more);
+            setBounds(0, 0, width, height);
+        }
+
+        @Override
+        public void setBounds(int left, int top, int right, int bottom) {
+            super.setBounds(left - mMore.left, top - mMore.top,
+                    right + mMore.right, bottom + mMore.bottom);
+        }
     }
 }

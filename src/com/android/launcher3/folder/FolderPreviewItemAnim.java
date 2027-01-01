@@ -115,6 +115,10 @@ class FolderPreviewItemAnim {
         mItemManager.onParamsChanged();
     }
 
+    void setInterpolator(android.animation.TimeInterpolator interpolator) {
+        mAnimator.setInterpolator(interpolator);
+    }
+
     public void start() {
         mAnimator.start();
     }

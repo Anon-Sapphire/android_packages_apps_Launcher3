@@ -392,13 +392,20 @@ public class PreviewItemManager {
                 .getFolderProfile().getNumColumns();
         boolean isRtl = Utilities.isRtl(mIcon.getResources());
 
-        return FolderPreviewLayout.calculateSnapshot(
-                items,
-                snapshotBounds,
-                grid,
-                mIntrinsicIconSize,
-                isRtl,
-                folderColumnCount);
+        boolean styled = AxFolderLayout.isStyled(mContext, snapshotBounds);
+        FolderPreviewLayout.Snapshot snapshot = styled
+                ? AxFolderLayout.place(mContext, items, snapshotBounds, isRtl)
+                : FolderPreviewLayout.calculateSnapshot(
+                        items,
+                        snapshotBounds,
+                        grid,
+                        mIntrinsicIconSize,
+                        isRtl,
+                        folderColumnCount);
+        String shape = mIcon.mBackground.getCustomShape(snapshotBounds);
+        if (!styled && AxFolderStyle.SHAPE_DEFAULT.equals(shape)) return snapshot;
+        return AxFolderLayout.fit(snapshot, shape,
+                mIcon.mBackground.getRadiusFor(snapshotBounds));
     }
 
     @Nullable
@@ -642,6 +649,7 @@ public class PreviewItemManager {
                 target.transY,
                 DROP_IN_ANIMATION_DURATION,
                 onComplete);
+        if (!AxFolderStyle.isGrid(mContext)) anim.setInterpolator(AxFolderStyle.ICON_SPRING);
 
         if (params.anim != null) {
             if (params.anim.hasEqualFinalState(anim)) return;

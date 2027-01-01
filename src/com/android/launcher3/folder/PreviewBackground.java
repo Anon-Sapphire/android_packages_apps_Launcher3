@@ -483,10 +483,21 @@ public class PreviewBackground extends DelegatedCellDrawing {
         mPaint.setColor(colorOverride);
 
         RectF bounds = getBoundsAtScale(mScale);
+        if (mInvalidateDelegate instanceof FolderIcon fi && fi.hasCover()) {
+            mCoverPath.reset();
+            addShapeToPathInBounds(mCoverPath, bounds, mScale);
+            fi.getCover().drawFill(canvas, fi.mInfo, bounds, mCoverPath, 255);
+            fi.getCover().drawSign(canvas, fi.mInfo, bounds);
+            return;
+        }
+        String shape = getCustomShape(bounds);
         if (mInvalidateDelegate instanceof FolderIcon fi && fi.mInfo != null
                 && com.android.launcher3.axion.glass.AxGlass.isHomeContainer(fi.mInfo.container)
                 && com.android.launcher3.axion.glass.AxGlass.drawFolder(
-                        canvas, mInvalidateDelegate, bounds)) {
+                        canvas, mInvalidateDelegate, bounds,
+                        AxFolderStyle.glassRadius(shape, bounds),
+                        AxFolderStyle.glassCurve(shape),
+                        AxFolderStyle.SHAPE_FLOWER.equals(shape) ? AxFolderStyle.PETALS : 0f)) {
             return;
         }
         drawShapeInBounds(canvas, bounds, mScale, mPaint);
@@ -497,6 +508,21 @@ public class PreviewBackground extends DelegatedCellDrawing {
         return mSpanX > 1 || mSpanY > 1;
     }
 
+    /** The shape chosen in the settings, for folders on the home screen and in the dock. */
+    String getCustomShape(RectF bounds) {
+        if (mContext == null || mInvalidateDelegate instanceof FolderIcon fi
+                && AxFolderExt.isAllAppsFolder(fi.mInfo)) {
+            return AxFolderStyle.SHAPE_DEFAULT;
+        }
+        return AxFolderStyle.shape(mContext, bounds.width(), bounds.height(), isMultiSpan());
+    }
+
+    float getRadiusFor(RectF bounds) {
+        return getCornerRadius(getShape(), bounds, 1f);
+    }
+
+    private final Path mCoverPath = new Path();
+
     private ShapeDelegate getShape() {
         return ThemeManager.INSTANCE.get(mContext).getFolderShape();
     }
@@ -505,6 +531,10 @@ public class PreviewBackground extends DelegatedCellDrawing {
             ShapeDelegate shape,
             RectF bounds,
             float scale) {
+        String custom = getCustomShape(bounds);
+        if (!AxFolderStyle.SHAPE_DEFAULT.equals(custom)) {
+            return AxFolderStyle.radius(custom, bounds);
+        }
         if (isMultiSpan()) {
             float widgetRadius = RoundedCornerEnforcement.computeEnforcedRadius(mContext);
             if (widgetRadius <= 0) {
@@ -537,6 +567,13 @@ public class PreviewBackground extends DelegatedCellDrawing {
             RectF bounds,
             float scale,
             Paint paint) {
+        String custom = getCustomShape(bounds);
+        if (!AxFolderStyle.SHAPE_DEFAULT.equals(custom)) {
+            mCoverPath.reset();
+            AxFolderStyle.addToPath(mCoverPath, custom, bounds);
+            canvas.drawPath(mCoverPath, paint);
+            return;
+        }
         if (isMultiSpan()) {
             float radius = getCornerRadius(getShape(), bounds, scale);
             canvas.drawRoundRect(bounds, radius, radius, paint);
@@ -549,6 +586,11 @@ public class PreviewBackground extends DelegatedCellDrawing {
             Path path,
             RectF bounds,
             float scale) {
+        String custom = getCustomShape(bounds);
+        if (!AxFolderStyle.SHAPE_DEFAULT.equals(custom)) {
+            AxFolderStyle.addToPath(path, custom, bounds);
+            return;
+        }
         if (isMultiSpan()) {
             float radius = getCornerRadius(getShape(), bounds, scale);
             path.addRoundRect(bounds, radius, radius, Path.Direction.CW);

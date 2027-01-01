@@ -97,6 +97,13 @@ internal fun HomeScreen(
     }
     PreferenceGroup(title = stringResource(R.string.home_settings_style_category)) {
         item {
+            CategoryPreference(
+                titleRes = R.string.folder_style_title,
+                summaryRes = R.string.folder_style_summary,
+                onClick = { onNavigate(HomeSettingsRoutes.FOLDER_STYLE) },
+            )
+        }
+        item {
             PageTransitionPreference()
         }
         item {

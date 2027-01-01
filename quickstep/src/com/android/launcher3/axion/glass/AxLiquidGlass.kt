@@ -624,6 +624,22 @@ class AxLiquidGlassDrawable(
     /** Above 0 draws a flower instead of a box. */
     var petals = 0f
 
+    /** How much larger the glass is on each side than the view it is the background of, px. */
+    private val more = android.graphics.Rect()
+
+    fun setMore(room: android.graphics.Rect, width: Int, height: Int) {
+        if (more == room) return
+        more.set(room)
+        setBounds(0, 0, width, height)
+        invalidateSelf()
+    }
+
+    override fun setBounds(left: Int, top: Int, right: Int, bottom: Int) {
+        super.setBounds(
+            left - more.left, top - more.top, right + more.right, bottom + more.bottom,
+        )
+    }
+
     /** Extra room drawn outside the bounds for the shadow. */
     private val shadowOutset: Float get() = (style.shadowDp + style.shadowDropDp) * density
 

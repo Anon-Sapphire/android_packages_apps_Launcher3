@@ -276,7 +276,12 @@ public abstract class DragView<T extends Context & ActivityContext> extends Fram
                 Utilities.scaleRectAboutCenter(shrunkBounds, 0.98f);
                 adaptiveIcon.setBounds(shrunkBounds);
 
-                final Path mask = (adaptiveIcon instanceof FolderAdaptiveIcon
+                final Path folderMask = adaptiveIcon instanceof FolderAdaptiveIcon
+                        ? com.android.launcher3.folder.AxFolderStyle.dragMask(
+                                getContext(), info, shrunkBounds)
+                        : null;
+                final Path mask = folderMask != null ? folderMask
+                        : (adaptiveIcon instanceof FolderAdaptiveIcon
                         ? themeManager.getFolderShape() : themeManager.getIconShape())
                         .getPath(shrunkBounds);
 

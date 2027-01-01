@@ -29,6 +29,7 @@ import com.android.launcher3.Launcher
 import com.android.launcher3.Workspace
 import com.android.launcher3.allapps.AxSmartDrawerManager
 import com.android.launcher3.dragndrop.DragView
+import com.android.launcher3.folder.AxFolderStyle
 import com.android.launcher3.util.Executors
 import com.android.launcher3.views.ActivityContext
 import com.android.quickstep.cos.CosSettings
@@ -252,7 +253,9 @@ object AxGlass {
             val b = screen(app)
             val ok = (wallpaper ?: AxGlassWallpaper(app).also { wallpaper = it })
                 .refresh(b.width(), b.height())
-            if (ok && AxSmartDrawerManager.isGrouped(app)) drawerBackdrop(app)
+            if (ok && (AxSmartDrawerManager.isGrouped(app) || AxFolderStyle.isFull(app))) {
+                drawerBackdrop(app)
+            }
             ok
         } catch (t: Throwable) {
             Log.w(TAG, "Wallpaper pictures failed", t)
@@ -520,6 +523,26 @@ object AxGlass {
         return true
     }
 
+    /**
+     * The blurred wallpaper behind a folder that is open on the whole screen, [alpha] 0..1. A plain
+     * dark sheet while the picture is not there. Does not depend on the glass switch.
+     */
+    @JvmStatic
+    fun drawFullBackdrop(canvas: Canvas, view: View, alpha: Float) {
+        val a = (alpha.coerceIn(0f, 1f) * 255).roundToInt()
+        if (a == 0) return
+        val picture = drawerBackdrop(view.context)
+        if (picture == null) {
+            canvas.drawColor(Color.argb(a * 0xD8 / 255, 18, 12, 16))
+            return
+        }
+        fullRect.set(0f, 0f, view.width.toFloat(), view.height.toFloat())
+        backdropPaint.alpha = a
+        canvas.drawBitmap(picture, null, fullRect, backdropPaint)
+    }
+
+    private val fullRect = RectF()
+
     private val placeMatrix = Matrix()
     private val placePts = FloatArray(4)
 
@@ -605,6 +628,16 @@ object AxGlass {
 
     private val visibleRect = android.graphics.Rect()
 
+    /** Corners of the glass behind the dock, and how much larger than [view] it is on each side. */
+    @JvmStatic
+    fun setPlate(view: View, radiusPx: Float, curve: Float, more: android.graphics.Rect) {
+        val d = backgrounds[view] ?: return
+        d.radiusPx = radiusPx
+        d.squircle = curve
+        d.setMore(more, view.width, view.height)
+        d.invalidateSelf()
+    }
+
     /** Forgets the glass background of [view] (glass switched off). */
     @JvmStatic
     fun clearBackground(view: View) {
@@ -613,10 +646,18 @@ object AxGlass {
 
     /**
      * Draws the glass folder plate into [canvas] (local to [icon]) at [bounds].
+     * A [radiusPx] below 0 and a [curve] of 0 are those of the style.
      * Returns false when glass is off, so the caller draws the normal plate.
      */
     @JvmStatic
-    fun drawFolder(canvas: Canvas, icon: View, bounds: RectF): Boolean {
+    fun drawFolder(
+        canvas: Canvas,
+        icon: View,
+        bounds: RectF,
+        radiusPx: Float,
+        curve: Float,
+        petals: Float,
+    ): Boolean {
         if (!isEnabled(icon.context)) return false
         val d = folders[icon] ?: newDrawable(icon.context, AxGlassStyle.FOLDER)?.also {
             folders[icon] = it
@@ -625,6 +666,9 @@ object AxGlass {
         if (isBroken) return false
         d.bend = bend
         d.look = lookFor(icon.context, d.style)
+        d.radiusPx = radiusPx
+        d.squircle = curve
+        d.petals = petals
         d.setBounds(
             bounds.left.roundToInt(), bounds.top.roundToInt(),
             bounds.right.roundToInt(), bounds.bottom.roundToInt(),

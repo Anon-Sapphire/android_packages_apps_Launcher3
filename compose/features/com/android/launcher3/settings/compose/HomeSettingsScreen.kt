@@ -83,6 +83,7 @@ internal fun HomeSettingsScreen(
                         HomeSettingsRoutes.HOME -> HomeScreen(activity, navigator::navigateTo)
                         HomeSettingsRoutes.HOME_GRID -> HomeGridScreen()
                         HomeSettingsRoutes.SLEEP_ANIMATION -> SleepAnimationScreen()
+                        HomeSettingsRoutes.FOLDER_STYLE -> FolderStyleScreen()
                         HomeSettingsRoutes.OVERVIEW -> OverviewScreen()
                         HomeSettingsRoutes.ALL_APPS ->
                             AllAppsDrawerScreen(navigator::navigateTo)

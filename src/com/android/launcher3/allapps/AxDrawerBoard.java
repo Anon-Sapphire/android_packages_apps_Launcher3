@@ -14,6 +14,8 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
+import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
@@ -34,6 +36,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -197,6 +200,8 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
         mDone.setOnClickListener(v -> setEditing(false));
         mBar.setVisibility(GONE);
         addView(mBar);
+        // Also needed when the screen is exactly 1080 wide and the unit never changes.
+        onUnitChanged();
         // Asks for the picture of the wallpaper early.
         updateBackdrop();
     }
@@ -478,6 +483,11 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
         if (mOpen == 1) updateRanks();
         mUp = open > mOpen;
         mOpen = open;
+        if (!mUp && open < .95f) {
+            // The drawer goes away: what lies on top goes with it.
+            if (mMenu != null) mMenu.close();
+            if (mSheet != null) mSheet.close();
+        }
         if (open == 0) {
             for (Card c : mCards.values()) c.mOpenness.jump(0);
             closeEverything();
@@ -763,14 +773,14 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
         mSheet.open();
     }
 
+    /** The card itself grows to a panel with the names of its apps. */
     private void openGroup(Card card) {
+        if (mSheet != null) return;
         List<String> keys = new ArrayList<>(card.mGroup.keys);
-        RecyclerView grid = new RecyclerView(getContext());
-        grid.setLayoutManager(new GridLayoutManager(getContext(), 4));
-        grid.setAdapter(new IconAdapter(keys, null));
-        openSheet(card.mGroup.title, grid, px(250) * ((keys.size() + 3) / 4),
-                u(card.mX.value + card.mW.value / 2),
-                u(card.mY.value + card.mH.value / 2) - mScroll.getScrollY(), null);
+        keys.removeIf(key -> !mApps.containsKey(key));
+        if (keys.isEmpty()) return;
+        mSheet = new GroupPopup(card, keys);
+        mSheet.open();
     }
 
     private void openHideSheet() {
@@ -911,16 +921,17 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
 
     /** A box that grows out of the place that was touched, above a darker board. */
     private abstract class Popup {
-        private final View mShade;
-        private final View mBox;
-        private final Spring mGrow = new Spring(0, 420, .8f, .002f);
-        private int mBoxX;
-        private int mBoxY;
+        final View mShade;
+        final View mBox;
+        final Spring mGrow = new Spring(0, 420, .8f, .0008f);
+        int mBoxX;
+        int mBoxY;
         private float mPivotX;
         private float mPivotY;
         final int width;
         int height;
-        private boolean mClosing;
+        boolean mClosing;
+        private boolean mPlaced;
 
         Popup(View box, float w, float h, int shade) {
             width = px(w);
@@ -951,19 +962,26 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
         void open() {
             mPopups.add(this);
             mShade.setAlpha(0);
-            mBox.setAlpha(0);
-            mBox.setLayerType(LAYER_TYPE_HARDWARE, null);
             addView(mShade);
             addView(mBox);
+            onMoving(true);
             mGrow.target = 1;
             kick();
         }
 
         void close() {
+            if (mClosing) return;
             mClosing = true;
-            mGrow.tune(620, 1);
+            // What lies below can be touched again at once.
+            mShade.setClickable(false);
+            onMoving(true);
+            tuneClose();
             mGrow.target = 0;
             kick();
+        }
+
+        void tuneClose() {
+            mGrow.tune(520, 1);
         }
 
         void remove() {
@@ -984,23 +1002,258 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
             mBox.layout(mBoxX, mBoxY, mBoxX + width, mBoxY + height);
             mBox.setPivotX(mPivotX);
             mBox.setPivotY(mPivotY);
+            mPlaced = true;
+            show(mGrow.value, popupAlpha());
+        }
+
+        /** Fades with the drawer when that goes away first. */
+        private float popupAlpha() {
+            return smooth(mOpen, .3f, .9f);
+        }
+
+        /** One step of the way between the touched place and the whole box. */
+        void show(float grow, float alpha) {
+            float scale = mix(.6f, 1, grow);
+            mBox.setScaleX(scale);
+            mBox.setScaleY(scale);
+            mBox.setAlpha(clamp01(grow * 1.4f) * alpha);
+            mShade.setAlpha(clamp01(grow) * alpha);
+        }
+
+        void onMoving(boolean moving) {
+            mBox.setLayerType(moving ? LAYER_TYPE_HARDWARE : LAYER_TYPE_NONE, null);
         }
 
         boolean step(float dt) {
+            // The first frame makes the icons and takes longer, the movement starts after it.
+            if (!mPlaced) return true;
             boolean moving = mGrow.step(dt);
-            float scale = mix(.6f, 1, mGrow.value);
-            mBox.setScaleX(scale);
-            mBox.setScaleY(scale);
-            mBox.setAlpha(clamp01(mGrow.value * 1.4f));
-            mShade.setAlpha(clamp01(mGrow.value));
-            if (moving) return true;
-            if (mClosing) {
-                remove();
-            } else if (mBox.getLayerType() != LAYER_TYPE_NONE) {
-                mBox.setLayerType(LAYER_TYPE_NONE, null);
+            if (moving || mOpen < 1) show(mGrow.value, popupAlpha());
+            if (moving) {
+                if (mGrow.value == mGrow.target && !mClosing) onMoving(false);
+                return true;
             }
+            if (mClosing) remove();
             return false;
         }
+    }
+
+    /**
+     * A card that becomes a panel. Background, rim and icons start exactly where the card has them
+     * and go back there, so one thing changes its size and nothing appears or is cut off.
+     */
+    private final class GroupPopup extends Popup {
+        private final Card mCard;
+        private final GroupBox mGroupBox;
+        private int mScrollFrom = -1;
+
+        GroupPopup(Card card, List<String> keys) {
+            this(card, keys, new GroupBox(getContext(), card), Math.min(4, keys.size()));
+        }
+
+        private GroupPopup(Card card, List<String> keys, GroupBox box, int columns) {
+            super(box, columns == 4 ? FULL_W : 260 + 190 * columns,
+                    210 + 250 * ((keys.size() + columns - 1) / columns), 0x73000000);
+            mCard = card;
+            mGroupBox = box;
+            mGrow.tune(300, .84f);
+            box.setBackground(null);
+            box.mGrid.setLayoutManager(new GridLayoutManager(getContext(), columns));
+            box.mGrid.setAdapter(new IconAdapter(keys, null));
+        }
+
+        @Override
+        void place(int w, int h) {
+            int room = h - mInsets.top - mInsets.bottom - px(300);
+            int rows = (mGroupBox.mGrid.getAdapter().getItemCount()
+                    + columns() - 1) / columns();
+            height = Math.min(room, px(210) + px(250) * rows);
+            at((w - width) / 2, mInsets.top + (h - mInsets.top - mInsets.bottom - height) / 2,
+                    0, 0);
+        }
+
+        private int columns() {
+            return ((GridLayoutManager) mGroupBox.mGrid.getLayoutManager()).getSpanCount();
+        }
+
+        @Override
+        void tuneClose() {
+            mGrow.tune(330, .96f);
+            mScrollFrom = mGroupBox.mGrid.computeVerticalScrollOffset();
+            mGroupBox.mGrid.stopScroll();
+        }
+
+        @Override
+        void onMoving(boolean moving) {
+            mGroupBox.setMoving(moving, mClosing);
+        }
+
+        @Override
+        void show(float grow, float alpha) {
+            grow = Math.max(0, grow);
+            if (mScrollFrom > 0) {
+                // A scrolled list goes back to its start on the way.
+                int want = Math.round(mScrollFrom * clamp01(grow));
+                mGroupBox.mGrid.scrollBy(0,
+                        want - mGroupBox.mGrid.computeVerticalScrollOffset());
+            }
+            mGroupBox.show(grow, u(mCard.mX.value) - mBoxX,
+                    u(mCard.mY.value) - mScroll.getScrollY() - mBoxY);
+            mGroupBox.setAlpha(alpha);
+            mShade.setAlpha(clamp01(grow) * alpha);
+            mCard.setLent(1 - smooth(grow, 0, .45f));
+        }
+
+        @Override
+        void onClosed() {
+            mCard.setLent(-1);
+            mSheet = null;
+        }
+    }
+
+    /** What is inside a {@link GroupPopup}: a title and a grid in a rectangle of any size. */
+    private final class GroupBox extends LinearLayout {
+        final RecyclerView mGrid;
+        private final Card mCard;
+        private final TextView mTitle;
+        private final RectF mFrame = new RectF();
+        private final RectF mLine = new RectF();
+        private final Rect mClip = new Rect();
+        private final Rect mIcon = new Rect();
+        private final Matrix mMatrix = new Matrix();
+        private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint mCardRim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float mGrown;
+        private boolean mLocked;
+
+        GroupBox(Context context, Card card) {
+            super(context);
+            mCard = card;
+            setOrientation(VERTICAL);
+            setWillNotDraw(false);
+            mCardRim.setStyle(Paint.Style.STROKE);
+            mTitle = new TextView(context);
+            mTitle.setText(card.mGroup.title);
+            mTitle.setTextColor(Color.WHITE);
+            mTitle.setTextSize(0, u(50));
+            mTitle.setTypeface(Typeface.create(Typeface.DEFAULT, 600, false));
+            mTitle.setGravity(Gravity.CENTER);
+            mTitle.setPadding(px(60), px(16), px(60), 0);
+            mTitle.setSingleLine();
+            mTitle.setEllipsize(TextUtils.TruncateAt.END);
+            mTitle.setAlpha(0);
+            addView(mTitle, new LayoutParams(LayoutParams.MATCH_PARENT, px(150)));
+            mGrid = new RecyclerView(context);
+            mGrid.setOverScrollMode(OVER_SCROLL_NEVER);
+            mGrid.setClipToPadding(false);
+            mGrid.setPadding(px(20), 0, px(20), px(40));
+            mGrid.setItemAnimator(null);
+            // No icon may come back from the cache with the place it had while the panel moved.
+            mGrid.setItemViewCacheSize(0);
+            addView(mGrid, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
+            setOutlineProvider(new ViewOutlineProvider() {
+                @Override
+                public void getOutline(View view, Outline outline) {
+                    outline.setRoundRect(Math.round(mFrame.left), Math.round(mFrame.top),
+                            Math.round(mFrame.right), Math.round(mFrame.bottom), u(RADIUS));
+                }
+            });
+            setClipToOutline(true);
+        }
+
+        /** While it moves, the icons may be outside of the place the finished panel has. */
+        void setMoving(boolean moving, boolean locked) {
+            mLocked = locked;
+            setClipChildren(!moving);
+            mGrid.setClipChildren(!moving);
+            if (!moving) mGrid.setClipBounds(null);
+        }
+
+        @Override
+        public boolean dispatchTouchEvent(MotionEvent event) {
+            return !mLocked && super.dispatchTouchEvent(event);
+        }
+
+        /** 0 is the card with its corner at {@code x}, {@code y}, 1 is the whole panel. */
+        void show(float grow, float x, float y) {
+            mGrown = grow;
+            float cardW = u(mCard.mW.value);
+            float cardH = u(mCard.mH.value);
+            mFrame.set(mix(x, 0, grow), mix(y, 0, grow), mix(x + cardW, getWidth(), grow),
+                    mix(y + cardH, getHeight(), grow));
+            invalidateOutline();
+            invalidate();
+
+            mTitle.setTranslationX(mFrame.centerX() - getWidth() / 2f);
+            mTitle.setTranslationY(mFrame.top);
+            mTitle.setAlpha(smooth(grow, .4f, .9f));
+
+            float top = mGrid.getTop();
+            if (grow < 1) {
+                mClip.set((int) Math.floor(mFrame.left), (int) Math.floor(mix(y, top, grow) - top),
+                        (int) Math.ceil(mFrame.right), (int) Math.ceil(mFrame.bottom - top));
+                mGrid.setClipBounds(mClip);
+            } else {
+                mGrid.setClipBounds(null);
+            }
+            float names = smooth(grow, .35f, .9f);
+            for (int i = 0; i < mGrid.getChildCount(); i++) {
+                BubbleTextView icon = (BubbleTextView) mGrid.getChildAt(i);
+                int index = mGrid.getChildAdapterPosition(icon);
+                if (index < 0) continue;
+                mCard.slot(index);
+                icon.getIconBounds(mIcon);
+                float endX = icon.getLeft() + mIcon.exactCenterX();
+                float endY = icon.getTop() + mIcon.exactCenterY();
+                float scale = mix(u(mCard.mSlot[2]) / Math.max(1, icon.getIconSize()), 1, grow);
+                icon.setPivotX(mIcon.exactCenterX());
+                icon.setPivotY(mIcon.exactCenterY());
+                icon.setScaleX(scale);
+                icon.setScaleY(scale);
+                icon.setTranslationX((x + u(mCard.mSlot[0]) - endX) * (1 - grow));
+                icon.setTranslationY((y + u(mCard.mSlot[1]) - top - endY) * (1 - grow));
+                icon.setAlpha(mCard.mSlot[3] == 1 ? 1 : smooth(grow, .2f, .8f));
+                if (BubbleTextView.TEXT_ALPHA_PROPERTY.get(icon) != names) {
+                    BubbleTextView.TEXT_ALPHA_PROPERTY.set(icon, names);
+                }
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float r = u(RADIUS);
+            float solid = clamp01(mGrown);
+            int alpha = Math.round(mix(Color.alpha(mTint), 0xF2, solid));
+            mPaint.setStyle(Paint.Style.FILL);
+            mPaint.setColor((mTint & 0xFFFFFF) | alpha << 24);
+            canvas.drawRoundRect(mFrame, r, r, mPaint);
+            float line = u(1.5f);
+            mLine.set(mFrame);
+            mLine.inset(line, line);
+            mPaint.setStyle(Paint.Style.STROKE);
+            mPaint.setStrokeWidth(u(3));
+            mPaint.setColor(Math.round(0x2E * solid) << 24 | 0xFFFFFF);
+            canvas.drawRoundRect(mLine, r - line, r - line, mPaint);
+            if (solid < 1) {
+                // The rim of the card, stretched to the size of this moment.
+                float w = mFrame.width();
+                float h = mFrame.height();
+                Shader rim = rimShader(w, h);
+                mMatrix.setTranslate(mFrame.left, mFrame.top);
+                rim.setLocalMatrix(mMatrix);
+                mCardRim.setShader(rim);
+                mCardRim.setStrokeWidth(u(3));
+                mCardRim.setAlpha(Math.round(255 * (1 - solid)));
+                canvas.drawRoundRect(mLine, r - line, r - line, mCardRim);
+            }
+        }
+    }
+
+    /** Light on the edge of a card, brighter at two corners. */
+    private static Shader rimShader(float w, float h) {
+        return new LinearGradient(0, 0, w * .35f, h,
+                new int[] {0x57FFFFFF, 0x0DFFFFFF, 0x08FFFFFF, 0x33FFFFFF},
+                new float[] {0, .35f, .7f, 1}, Shader.TileMode.CLAMP);
     }
 
     // ------------------------------------------------------------------ one app, one card
@@ -1051,12 +1304,12 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
         private float mRimW = -1;
         private float mRimH = -1;
         private float mDrawnEdit;
-        private float mDownX;
-        private float mDownY;
         /** The icons are in two rows of two, whatever the width is at this moment. */
         private boolean mSquare;
         private boolean mSizing;
         private boolean mIconsMoving;
+        /** At least 0 while a panel shows this card: then only the name is drawn, this strong. */
+        private float mLent = -1;
 
         Card(Context context) {
             super(context);
@@ -1393,25 +1646,25 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
             canvas.translate(u(MARGIN), u(MARGIN));
             mRect.set(0, 0, w, h);
             mFill.setColor(mTint);
-            canvas.drawRoundRect(mRect, r, r, mFill);
+            if (mLent < 0) canvas.drawRoundRect(mRect, r, r, mFill);
             if (w != mRimW || h != mRimH) {
                 mRimW = w;
                 mRimH = h;
-                mRim.setShader(new LinearGradient(0, 0, w * .35f, h,
-                        new int[] {0x57FFFFFF, 0x0DFFFFFF, 0x08FFFFFF, 0x33FFFFFF},
-                        new float[] {0, .35f, .7f, 1}, Shader.TileMode.CLAMP));
+                mRim.setShader(rimShader(w, h));
             }
             float line = u(1.5f);
             mRect.inset(line, line);
-            canvas.drawRoundRect(mRect, r - line, r - line, mRim);
+            if (mLent < 0) canvas.drawRoundRect(mRect, r - line, r - line, mRim);
             if (mNameWidth != w) {
                 mNameWidth = w;
                 mName = TextUtils.ellipsize(mGroup.title, mText, w - u(44),
                         TextUtils.TruncateAt.END);
             }
             float baseline = h + u(42) - (mText.ascent() + mText.descent()) / 2;
+            mText.setAlpha(mLent < 0 ? 255 : Math.round(255 * mLent));
             canvas.drawText(mName, 0, mName.length(), w / 2, baseline, mText);
             canvas.restore();
+            if (mLent >= 0) return;
 
             if (mSizing) {
                 // The card can be smaller than its icons need for a few frames.
@@ -1446,17 +1699,16 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
 
         // ---- touch
 
-        @Override
-        public boolean dispatchTouchEvent(MotionEvent event) {
-            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                mDownX = event.getX();
-                mDownY = event.getY();
-            }
-            return super.dispatchTouchEvent(event);
+        /** A panel takes the place of this card. Negative: the card is itself again. */
+        void setLent(float name) {
+            if (name == mLent) return;
+            mLent = name;
+            invalidate();
         }
 
+        /** Taps on an icon do not come here, so this also opens groups that show all apps. */
         private void onTap() {
-            if (mGroup.keys.size() > large() || mDownY > u(mH.value + MARGIN)) openGroup(this);
+            openGroup(this);
         }
     }
 

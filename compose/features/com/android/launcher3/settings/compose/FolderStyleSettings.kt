@@ -18,6 +18,7 @@ package com.android.launcher3.settings.compose
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
+import com.android.axion.compose.preferences.ListPreference
 import com.android.axion.compose.preferences.PreferenceGroup
 import com.android.launcher3.ConstantItem
 import com.android.launcher3.LauncherPrefsExt

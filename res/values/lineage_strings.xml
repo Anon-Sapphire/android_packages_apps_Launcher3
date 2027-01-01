@@ -91,6 +91,8 @@
     <string name="home_widgets_unlimited_size_summary">Allow widgets to use the full home screen grid while resizing</string>
     <string name="home_widgets_force_resize_title">Force widget resizing</string>
     <string name="home_widgets_force_resize_summary">Show resize controls even for widgets that do not advertise resizing</string>
+    <string name="icon_landing_impact_title">Icon landing impact</string>
+    <string name="icon_landing_impact_summary">Squash the app icon and push nearby icons when an app closes to the home screen</string>
     <string name="home_page_transition_title">Page swipe style</string>
     <string name="home_page_transition_slide">Slide</string>
     <string name="home_page_transition_stack">Stack</string>

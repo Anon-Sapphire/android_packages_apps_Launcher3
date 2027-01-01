@@ -38,6 +38,7 @@ import android.window.TransitionInfo;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.android.launcher3.BubbleTextView;
 import com.android.launcher3.LauncherState;
 import com.android.launcher3.anim.AnimatorPlaybackController;
 import com.android.launcher3.model.data.ItemInfo;
@@ -278,6 +279,10 @@ public class LauncherSwipeHandlerV2 extends AbsSwipeUpHandler<
                 floatingIconView.setOnTargetChangeListener(
                         mSiblingAnimation::onTargetPositionChanged);
                 floatingIconView.setFastFinishRunnable(mSiblingAnimation::end);
+                if (!axAnim && workspaceView instanceof BubbleTextView icon
+                        && icon.supportsLandingImpact()) {
+                    mSiblingAnimation.setOnSettledListener(icon::playLandingImpact);
+                }
             }
 
             @Override

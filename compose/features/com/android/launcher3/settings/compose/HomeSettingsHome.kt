@@ -71,6 +71,13 @@ internal fun HomeScreen(
         }
         item {
             BooleanPreference(
+                item = LauncherPrefsExt.ICON_LANDING_IMPACT,
+                titleRes = R.string.icon_landing_impact_title,
+                summaryRes = R.string.icon_landing_impact_summary,
+            )
+        }
+        item {
+            BooleanPreference(
                 item = LauncherPrefsExt.WORKSPACE_WALLPAPER_SCROLLING,
                 titleRes = R.string.home_wallpaper_scrolling_title,
             )

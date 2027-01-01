@@ -24,6 +24,7 @@ import static com.android.launcher3.CellLayout.WORKSPACE;
 import static com.android.launcher3.util.MultiTranslateDelegate.INDEX_BUBBLE_ADJUSTMENT_ANIM;
 import static com.android.launcher3.util.MultiTranslateDelegate.INDEX_WIDGET_CENTERING;
 
+import android.animation.ValueAnimator;
 import android.app.WallpaperManager;
 import android.content.Context;
 import android.graphics.Point;
@@ -69,6 +70,8 @@ public class ShortcutAndWidgetContainer extends ViewGroup implements FolderIcon.
 
     @Nullable
     private TranslationProvider mTranslationProvider = null;
+    @Nullable
+    private IconLandingImpact<View> mLandingImpact;
 
     public ShortcutAndWidgetContainer(Context context, @ContainerType int containerType) {
         super(context);
@@ -278,6 +281,7 @@ public class ShortcutAndWidgetContainer extends ViewGroup implements FolderIcon.
 
     @Override
     public boolean onInterceptTouchEvent(MotionEvent ev) {
+        if (ev.getActionMasked() == ACTION_DOWN) cancelLandingImpact();
         if (ev.getAction() == ACTION_DOWN && getAlpha() == 0) {
             // Dont let children handle touch, if we are not visible.
             return true;
@@ -330,6 +334,62 @@ public class ShortcutAndWidgetContainer extends ViewGroup implements FolderIcon.
             CellLayout cl = (CellLayout) getParent();
             cl.clearFolderLeaveBehind();
         }
+    }
+
+    public boolean supportsLandingImpact() {
+        return ValueAnimator.areAnimatorsEnabled()
+                && LauncherPrefsExt.ICON_LANDING_IMPACT.get(getContext());
+    }
+
+    void playLandingImpact(BubbleTextView icon, float dx, float dy, float speedPxPerMs) {
+        if (!supportsLandingImpact() || !isAttachedToWindow() || mBorderSpace == null
+                || mCellWidth <= 0 || mCellHeight <= 0) return;
+        if (mLandingImpact == null) {
+            mLandingImpact = new IconLandingImpact<>(View::setAnimationMatrix);
+        } else {
+            mLandingImpact.cancel();
+        }
+        if (icon.getAnimationMatrix() != null || icon.getAnimation() != null) return;
+
+        Rect bounds = new Rect();
+        icon.getIconBounds(bounds);
+        float pivotX = bounds.exactCenterX();
+        float pivotY = bounds.exactCenterY();
+        mLandingImpact.prepare(icon, pivotX, pivotY, dx, dy, speedPxPerMs,
+                getResources().getDisplayMetrics().density, 1f);
+
+        float pitchX = mCellWidth + mBorderSpace.x;
+        float pitchY = mCellHeight + mBorderSpace.y;
+        for (int i = 0; i < getChildCount(); i++) {
+            View child = getChildAt(i);
+            if (!(child instanceof BubbleTextView neighbor) || child == icon
+                    || child.getVisibility() != VISIBLE
+                    || child.isPressed() || child.getAnimation() != null
+                    || child.getAnimationMatrix() != null) continue;
+            neighbor.getIconBounds(bounds);
+            float x = child.getLeft() + bounds.exactCenterX() - icon.getLeft() - pivotX;
+            float y = child.getTop() + bounds.exactCenterY() - icon.getTop() - pivotY;
+            float distance = (float) Math.hypot(x / pitchX, y / pitchY);
+            if (distance < 0.5f || distance > 1.55f) continue;
+            mLandingImpact.addNeighbor(child, x, y, distance > 1.2f);
+        }
+        mLandingImpact.start(1f);
+    }
+
+    private void cancelLandingImpact() {
+        if (mLandingImpact != null) mLandingImpact.cancel();
+    }
+
+    @Override
+    public void onViewRemoved(View child) {
+        cancelLandingImpact();
+        super.onViewRemoved(child);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        cancelLandingImpact();
+        super.onDetachedFromWindow();
     }
 
     void setTranslationProvider(@Nullable TranslationProvider provider) {

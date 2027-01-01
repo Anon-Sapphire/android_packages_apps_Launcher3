@@ -1663,6 +1663,10 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
             anim.addAnimatorListener(floatingIconView);
             floatingIconView.setOnTargetChangeListener(anim::onTargetPositionChanged);
             floatingIconView.setFastFinishRunnable(anim::end);
+            if (!useAxAnimation && launcherView instanceof BubbleTextView icon
+                    && icon.supportsLandingImpact()) {
+                anim.setOnSettledListener(icon::playLandingImpact);
+            }
             FloatingIconView finalFloatingIconView = floatingIconView;
 
             // We want the window alpha to be 0 once this threshold is met, so that the
@@ -3572,6 +3576,9 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
             floatingIconView.setAllowParallelAnimation(useCosSpring);
             floatingIconView.setOnTargetChangeListener(anim::onTargetPositionChanged);
             floatingIconView.setFastFinishRunnable(anim::end);
+            if (launcherView instanceof BubbleTextView icon && icon.supportsLandingImpact()) {
+                anim.setOnSettledListener(icon::playLandingImpact);
+            }
             FloatingIconView finalFloatingIconView = floatingIconView;
 
             // We want the window alpha to be 0 once this threshold is met, so that the

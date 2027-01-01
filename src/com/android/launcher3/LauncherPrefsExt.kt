@@ -162,6 +162,9 @@ object LauncherPrefsExt {
     /** Style for swiping between home pages, see WorkspacePageTransition. */
     @JvmField val WORKSPACE_PAGE_TRANSITION =
         backedUpItem("pref_workspace_page_transition", "slide", EncryptionType.SECURE_SETTINGS)
+    /** An app that closes into its icon pushes the icons around it, see IconLandingImpact. */
+    @JvmField val ICON_LANDING_IMPACT =
+        backedUpItem("pref_icon_landing_impact", false, EncryptionType.SECURE_SETTINGS)
     @JvmField val ICON_PACK_PACKAGE =
         backedUpItem("pref_icon_pack_package", "", EncryptionType.SECURE_SETTINGS)
     @JvmField val THEMED_ICONS_ENABLED =
@@ -453,6 +456,7 @@ object LauncherPrefsExt {
         HOTSEAT_HOME_ROW,
         WORKSPACE_DOUBLE_TAP_ACTION,
         WORKSPACE_PAGE_TRANSITION,
+        ICON_LANDING_IMPACT,
         ICON_PACK_PACKAGE,
         THEMED_ICONS_ENABLED,
         THEMED_ICON_PACK,

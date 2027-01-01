@@ -16,6 +16,8 @@
 package com.android.quickstep.util;
 
 
+import static com.android.app.animation.Interpolators.ACCELERATE;
+
 import static java.lang.annotation.RetentionPolicy.SOURCE;
 
 import android.animation.Animator;
@@ -94,6 +96,11 @@ public class RectFSpringAnim extends ReleaseCheck {
                 }
             };
 
+    // Landing on an icon, ported from Lunaris.
+    private static final float LANDING_START_PROGRESS = 0.9f;
+    private static final float LANDING_END_PROGRESS = 0.995f;
+    private static final float COS_LANDING_DISTANCE_DP = 2f;
+
     private final RectF mStartRect;
     private final RectF mTargetRect;
     private final RectF mCurrentRect = new RectF();
@@ -148,6 +155,10 @@ public class RectFSpringAnim extends ReleaseCheck {
     private boolean mCancelRequested;
     private boolean mInterruptRequested;
     private boolean mWindowDetached;
+    @Nullable private OnSettledListener mOnSettled;
+    private float mStartSpeed;
+    private float mCosLandingDistance;
+    private boolean mLanding;
 
     public RectFSpringAnim(SpringConfig config) {
         mStartRect = config.startRect;
@@ -217,7 +228,7 @@ public class RectFSpringAnim extends ReleaseCheck {
     }
 
     public void onTargetPositionChanged() {
-        if (mCos ? !isRunning() : isEnded()) {
+        if (mLanding || (mCos ? !isRunning() : isEnded())) {
             return;
         }
 
@@ -250,6 +261,18 @@ public class RectFSpringAnim extends ReleaseCheck {
         mAnimatorListeners.add(animatorListener);
     }
 
+    public interface OnSettledListener {
+        void onSettled(float travelX, float travelY, float speedPxPerMs);
+    }
+
+    /**
+     * Ends the animation as soon as the window has arrived at its target and then calls the
+     * listener. It is not called when the animation is ended or canceled from outside.
+     */
+    public void setOnSettledListener(OnSettledListener listener) {
+        mOnSettled = listener;
+    }
+
     /**
      * Starts the fling/spring animation.
      * @param context The activity context.
@@ -257,6 +280,11 @@ public class RectFSpringAnim extends ReleaseCheck {
      */
     public void start(Context context, @Nullable DeviceProfile profile, PointF velocityPxPerMs) {
         if (mCos && (mAnimsStarted || mEnding || isEnded())) return;
+        if (mOnSettled != null) {
+            mStartSpeed = velocityPxPerMs.length();
+            mCosLandingDistance = COS_LANDING_DISTANCE_DP
+                    * context.getResources().getDisplayMetrics().density;
+        }
         // Only tell caller that we ended if both x and y animations have ended.
         OnAnimationEndListener onXEndListener = ((animation, canceled, centerX, velocityX) -> {
             mRectXAnimEnded = true;
@@ -427,6 +455,7 @@ public class RectFSpringAnim extends ReleaseCheck {
     }
 
     public void end() {
+        mOnSettled = null;
         if (mCos) {
             endCos();
             return;
@@ -475,13 +504,48 @@ public class RectFSpringAnim extends ReleaseCheck {
             }
         } else {
             dispatchUpdate();
+            if (!mCos) maybeLand();
         }
+    }
+
+    private void maybeLand() {
+        if (mOnSettled == null || mLanding || !mAnimsStarted
+                || mCurrentScaleProgress < LANDING_END_PROGRESS) return;
+        mLanding = true;
+        mRectXSpring.skipToEnd();
+        mRectYSpring.skipToEnd();
+        mRectScaleAnim.skipToEnd();
+    }
+
+    /** The position follows later than the size here, so both have to be there. */
+    private boolean hasCosLanded() {
+        return mOnSettled != null && mAnimsStarted && !mEnding
+                && mCurrentScaleProgress >= LANDING_END_PROGRESS
+                && hasArrived(mStartRect.centerX(), mCurrentCenterX, mTargetRect.centerX())
+                && hasArrived(getTrackedYFromRect(mStartRect), mCurrentY,
+                        getTrackedYFromRect(mTargetRect));
+    }
+
+    private boolean hasArrived(float start, float current, float target) {
+        return (target - current) * Math.signum(target - start) <= mCosLandingDistance;
+    }
+
+    /** Call last: the listener must find the real icon on the home screen again. */
+    private void notifySettled(@Nullable OnSettledListener settled) {
+        if (settled == null) return;
+        settled.onSettled(mTargetRect.centerX() - mStartRect.centerX(),
+                mTargetRect.centerY() - mStartRect.centerY(), mStartSpeed);
     }
 
     private void dispatchFrameUpdate() {
         if (!mUpdatePending) return;
         mUpdatePending = false;
         dispatchUpdate();
+        if (hasCosLanded()) {
+            mLanding = true;
+            endCos();
+            return;
+        }
         maybeOnEnd();
     }
 
@@ -509,24 +573,33 @@ public class RectFSpringAnim extends ReleaseCheck {
                         Utilities.boundToRange(mCurrentScaleProgress, 0f, 1f),
                         startHeight / startWidth, mTargetRect.height() / mTargetRect.width());
             }
+            float centerX = mCurrentCenterX;
+            float y = mCurrentY;
+            if (!mCos && mOnSettled != null && mCurrentScaleProgress > LANDING_START_PROGRESS) {
+                float pull = Utilities.mapToRange(
+                        Math.min(mCurrentScaleProgress, LANDING_END_PROGRESS),
+                        LANDING_START_PROGRESS, LANDING_END_PROGRESS, 0f, 1f, ACCELERATE);
+                centerX += pull * (mTargetRect.centerX() - centerX);
+                y += pull * (getTrackedYFromRect(mTargetRect) - y);
+            }
             switch (mTracking) {
                 case TRACKING_TOP:
-                    mCurrentRect.set(mCurrentCenterX - currentWidth / 2,
-                            mCurrentY,
-                            mCurrentCenterX + currentWidth / 2,
-                            mCurrentY + currentHeight);
+                    mCurrentRect.set(centerX - currentWidth / 2,
+                            y,
+                            centerX + currentWidth / 2,
+                            y + currentHeight);
                     break;
                 case TRACKING_BOTTOM:
-                    mCurrentRect.set(mCurrentCenterX - currentWidth / 2,
-                            mCurrentY - currentHeight,
-                            mCurrentCenterX + currentWidth / 2,
-                            mCurrentY);
+                    mCurrentRect.set(centerX - currentWidth / 2,
+                            y - currentHeight,
+                            centerX + currentWidth / 2,
+                            y);
                     break;
                 case TRACKING_CENTER:
-                    mCurrentRect.set(mCurrentCenterX - currentWidth / 2,
-                            mCurrentY - currentHeight / 2,
-                            mCurrentCenterX + currentWidth / 2,
-                            mCurrentY + currentHeight / 2);
+                    mCurrentRect.set(centerX - currentWidth / 2,
+                            y - currentHeight / 2,
+                            centerX + currentWidth / 2,
+                            y + currentHeight / 2);
                     break;
             }
             for (OnUpdateListener onUpdateListener : mOnUpdateListeners) {
@@ -547,9 +620,12 @@ public class RectFSpringAnim extends ReleaseCheck {
         if (mAnimsStarted && isEnded()) {
             mAnimsStarted = false;
             setCanRelease(true);
+            OnSettledListener settled = mOnSettled;
+            mOnSettled = null;
             for (Animator.AnimatorListener animatorListener : mAnimatorListeners) {
                 animatorListener.onAnimationEnd(null);
             }
+            notifySettled(settled);
         }
     }
 
@@ -558,9 +634,12 @@ public class RectFSpringAnim extends ReleaseCheck {
         mEndNotified = true;
         mAnimsStarted = false;
         setCanRelease(true);
+        OnSettledListener settled = mOnSettled;
+        mOnSettled = null;
         for (Animator.AnimatorListener animatorListener : mAnimatorListeners) {
             animatorListener.onAnimationEnd(null);
         }
+        notifySettled(settled);
     }
 
     public void cancel() {

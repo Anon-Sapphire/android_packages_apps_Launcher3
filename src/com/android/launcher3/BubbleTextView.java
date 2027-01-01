@@ -991,6 +991,19 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
         return mDotInfo != null;
     }
 
+    public boolean supportsLandingImpact() {
+        return getParent() instanceof ShortcutAndWidgetContainer container
+                && container.supportsLandingImpact();
+    }
+
+    /** Squashes this icon and pushes its neighbors after an app has closed into it. */
+    public void playLandingImpact(float dx, float dy, float speedPxPerMs) {
+        if (getParent() instanceof ShortcutAndWidgetContainer container && mIsIconVisible
+                && isShown() && !isPressed()) {
+            container.playLandingImpact(this, dx, dy, speedPxPerMs);
+        }
+    }
+
     /**
      * Get the icon bounds on the view depending on the layout type.
      */

@@ -503,6 +503,14 @@ object AxGlass {
     }
 
     /**
+     * Whether an open folder gets the glass panel. It is deep in both themes, text on it is white.
+     * Without the frosted sheet the home icons would show through the panel.
+     */
+    @JvmStatic
+    fun hasPanel(context: Context): Boolean =
+        isEnabled(context) && wallpaper(context)?.takeIf { !it.isLive }?.frosted != null
+
+    /**
      * Draws a glass panel (open folder) into [canvas], local to [view], at [bounds] with
      * [radius] px corners. Returns false when glass is off, so the caller draws its own panel.
      */
@@ -515,8 +523,7 @@ object AxGlass {
     @JvmStatic
     fun drawPanel(canvas: Canvas, view: View, bounds: android.graphics.Rect, radius: Float): Boolean {
         if (!isEnabled(view.context) || bounds.isEmpty) return false
-        // Without the frosted sheet the home icons would show through the panel.
-        if (wallpaper(view.context)?.takeIf { !it.isLive }?.frosted == null) return false
+        if (!hasPanel(view.context)) return false
         val d = folders[view] ?: newDrawable(view.context, AxGlassStyle.PANEL)?.also {
             folders[view] = it
             follow(view, it) { true }

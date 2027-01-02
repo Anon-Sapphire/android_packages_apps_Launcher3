@@ -775,7 +775,7 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
 
         applyOpenStyle();
         mContent.bindItems(items);
-        if (mFullOpen || mWhiteText) whitenText();
+        updateTextColor();
         mContent.setCanAnnouncePageDescriptionForFolder(true);
         centerAboutIcon();
         mItemsInvalidated = true;
@@ -1408,14 +1408,19 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
         addView(mFooter, full ? 0 : getChildCount(), lp);
     }
 
-    /** The blurred wallpaper is dark, whatever the theme is. */
-    private void whitenText() {
-        mWhiteText = mFullOpen;
-        int text = mFullOpen ? Color.WHITE
+    /** The blurred wallpaper and the glass panel are dark, whatever the theme is. */
+    private void updateTextColor() {
+        boolean white = mFullOpen || (isAxGlassFolder()
+                && com.android.launcher3.axion.glass.AxGlass.hasPanel(getContext()));
+        if (!white && !mWhiteText) return;
+        mWhiteText = white;
+        int text = white ? Color.WHITE
                 : Themes.getAttrColor(getContext(), R.attr.folderTextColor);
         mFolderName.setTextColor(text);
-        mFolderName.setHintTextColor(mFullOpen ? 0xB3FFFFFF
+        mFolderName.setHintTextColor(white ? 0xB3FFFFFF
                 : Themes.getAttrColor(getContext(), R.attr.folderHintTextColor));
+        mPageIndicator.setPaintColor(white ? Color.WHITE
+                : Themes.getAttrColor(getContext(), R.attr.pageIndicatorDotColor));
         mContent.iterateOverItems((info, item) -> {
             if (item instanceof BubbleTextView icon) icon.setTextColor(text);
             else if (item instanceof AppPairIcon pair) pair.getTitleTextView().setTextColor(text);
@@ -1677,7 +1682,7 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
 
             mItemsInvalidated = true;
             rearrangeChildren();
-            if (mFullOpen) whitenText();
+            updateTextColor();
 
             // Temporarily suppress the listener, as we did all the work already here.
             executeWithContentUpdateSuppressed(() -> addFolderContent(si, mEmptyCellRank, false));
@@ -1754,6 +1759,7 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
 
             if (mContent.areViewsBound()) {
                 mContent.createAndAddViewForRank(item, rank);
+                updateTextColor();
             }
             mItemsInvalidated = true;
             updateTextViewFocus();

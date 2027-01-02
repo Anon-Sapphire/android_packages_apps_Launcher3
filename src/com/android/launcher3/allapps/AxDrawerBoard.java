@@ -50,6 +50,7 @@ import com.android.launcher3.BubbleTextView;
 import com.android.launcher3.Insettable;
 import com.android.launcher3.LauncherPrefs;
 import com.android.launcher3.R;
+import com.android.launcher3.Utilities;
 import com.android.launcher3.axion.glass.AxGlass;
 import com.android.launcher3.icons.BitmapInfo;
 import com.android.launcher3.model.data.AppInfo;
@@ -109,6 +110,7 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
     private static final float MARGIN = 26;
     private static final float EDIT_SHIFT = 130;
     private static final int MAX_RANK = 4;
+    private static final int DARK_INK = 0xFF2B2029;
 
     /** Upper cards are quicker when the drawer opens, lower cards when it closes. */
     private static final float[] OPEN_STIFFNESS = {640, 470, 350, 265, 210};
@@ -145,7 +147,15 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
     private float mUnit = 1;
     private float mSide;
     private int mShape;
-    private int mTint = 0x6B3E1A2E;
+    /** The colours of the theme. A change of the theme makes the launcher and this view again. */
+    private final boolean mLight;
+    /** Text and everything that is drawn in lines. */
+    private final int mInk;
+    private final int mMenuShade;
+    private final int mSheetShade;
+    /** A thin line around the cards, so that they do not get lost on a white wallpaper. */
+    private final int mEdgeColor;
+    private int mTint;
 
     private float mOpen;
     private boolean mUp = true;
@@ -177,9 +187,15 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
         super(context);
         mHost = host;
         mInflater = LayoutInflater.from(context);
+        mLight = !Utilities.isDarkTheme(context);
+        mInk = mLight ? DARK_INK : Color.WHITE;
+        mMenuShade = mLight ? 0x1F3C2332 : 0x33000000;
+        mSheetShade = mLight ? 0x383C2332 : 0x73000000;
+        mEdgeColor = mLight ? 0x1F46283C : 0;
+        mTint = AxGlass.drawerTint(mLight);
         setClipChildren(false);
 
-        mBackdrop = new Backdrop(context);
+        mBackdrop = new Backdrop(context, mLight);
         mContent = new Content(context);
         mScroll = new Scroller(context);
         mScroll.addView(mContent, new LayoutParams(LayoutParams.MATCH_PARENT,
@@ -219,7 +235,7 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
     private TextView barButton(CharSequence text) {
         TextView button = new TextView(getContext());
         button.setText(text);
-        button.setTextColor(0xFF2B2029);
+        button.setTextColor(mLight ? Color.WHITE : DARK_INK);
         button.setTypeface(Typeface.create(Typeface.DEFAULT, 600, false));
         button.setGravity(Gravity.CENTER);
         button.setIncludeFontPadding(false);
@@ -324,11 +340,11 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
         add.setMarginEnd(px(26));
         mAdd.setLayoutParams(add);
         mAdd.setTextSize(0, u(64));
-        mAdd.setBackground(pillDrawable(Color.WHITE, u(56)));
+        mAdd.setBackground(pillDrawable(mInk, u(56)));
         mDone.setLayoutParams(new LinearLayout.LayoutParams(px(270), px(112)));
         mDone.setPadding(px(24), 0, px(24), 0);
         mDone.setTextSize(0, u(45));
-        mDone.setBackground(pillDrawable(Color.WHITE, u(56)));
+        mDone.setBackground(pillDrawable(mInk, u(56)));
         for (Card c : mCards.values()) c.onUnitChanged();
     }
 
@@ -474,7 +490,7 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
     private BubbleTextView newIcon(ViewGroup parent) {
         BubbleTextView icon = (BubbleTextView) mInflater.inflate(R.layout.all_apps_icon, parent,
                 false);
-        icon.setTextColor(Color.WHITE);
+        icon.setTextColor(mInk);
         return icon;
     }
 
@@ -540,8 +556,8 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
 
     /** Takes over the picture and the colour of the current wallpaper. */
     void updateBackdrop() {
-        Bitmap backdrop = AxGlass.drawerBackdrop(getContext());
-        int tint = AxGlass.drawerTint();
+        Bitmap backdrop = AxGlass.drawerBackdrop(getContext(), mLight);
+        int tint = AxGlass.drawerTint(mLight);
         mBackdrop.setPicture(backdrop);
         mTopStrip.setBackdrop(backdrop);
         mBottomStrip.setBackdrop(backdrop);
@@ -734,7 +750,7 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
         list.setPadding(0, px(30), 0, px(30));
         list.addView(menuRow(R.string.grouped_drawer_edit, () -> setEditing(true)));
         list.addView(menuRow(R.string.grouped_drawer_hide, this::openHideSheet));
-        mMenu = new Popup(list, 590, 330, 0x33000000) {
+        mMenu = new Popup(list, 590, 330, mMenuShade) {
             @Override
             void place(int w, int h) {
                 int right = mPill.getRight();
@@ -753,7 +769,7 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
     private TextView menuRow(int text, Runnable action) {
         TextView row = new TextView(getContext());
         row.setText(text);
-        row.setTextColor(Color.WHITE);
+        row.setTextColor(mInk);
         row.setTextSize(0, u(45));
         row.setTypeface(Typeface.create(Typeface.DEFAULT, 500, false));
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -775,7 +791,7 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
         box.setOrientation(LinearLayout.VERTICAL);
         TextView head = new TextView(getContext());
         head.setText(title);
-        head.setTextColor(Color.WHITE);
+        head.setTextColor(mInk);
         head.setTextSize(0, u(50));
         head.setTypeface(Typeface.create(Typeface.DEFAULT, 600, false));
         head.setGravity(Gravity.CENTER);
@@ -789,7 +805,7 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
         box.addView(list, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
         // The round corners cut off what scrolls below them.
         box.setClipToOutline(true);
-        mSheet = new Popup(box, FULL_W, 140, 0x73000000) {
+        mSheet = new Popup(box, FULL_W, 140, mSheetShade) {
             @Override
             void place(int w, int h) {
                 int room = h - mInsets.top - mInsets.bottom - px(300);
@@ -974,7 +990,8 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
             width = px(w);
             height = px(h);
             mBox = box;
-            GradientDrawable back = pillDrawable((mTint & 0xFFFFFF) | 0xF2000000, u(RADIUS));
+            GradientDrawable back = pillDrawable((mTint & 0xFFFFFF) | panelAlpha() << 24,
+                    u(RADIUS));
             back.setStroke(Math.max(1, px(3)), 0x2EFFFFFF);
             box.setBackground(back);
             box.setClickable(true);
@@ -1090,7 +1107,7 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
 
         private GroupPopup(Card card, List<String> keys, GroupBox box, int columns) {
             super(box, columns == 4 ? FULL_W : 260 + 190 * columns,
-                    210 + 250 * ((keys.size() + columns - 1) / columns), 0x73000000);
+                    210 + 250 * ((keys.size() + columns - 1) / columns), mSheetShade);
             mCard = card;
             mGroupBox = box;
             mGrow.tune(300, .84f);
@@ -1171,7 +1188,7 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
             mCardRim.setStyle(Paint.Style.STROKE);
             mTitle = new TextView(context);
             mTitle.setText(card.mGroup.title);
-            mTitle.setTextColor(Color.WHITE);
+            mTitle.setTextColor(mInk);
             mTitle.setTextSize(0, u(50));
             mTitle.setTypeface(Typeface.create(Typeface.DEFAULT, 600, false));
             mTitle.setGravity(Gravity.CENTER);
@@ -1260,7 +1277,7 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
         protected void onDraw(Canvas canvas) {
             float r = u(RADIUS);
             float solid = clamp01(mGrown);
-            int alpha = Math.round(mix(Color.alpha(mTint), 0xF2, solid));
+            int alpha = Math.round(mix(Color.alpha(mTint), panelAlpha(), solid));
             mPaint.setStyle(Paint.Style.FILL);
             mPaint.setColor((mTint & 0xFFFFFF) | alpha << 24);
             canvas.drawRoundRect(mFrame, r, r, mPaint);
@@ -1286,10 +1303,16 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
         }
     }
 
+    /** How solid a panel is. What lies below shows more through a light panel than a dark one. */
+    private int panelAlpha() {
+        return mLight ? 0xFF : 0xF2;
+    }
+
     /** Light on the edge of a card, brighter at two corners. */
-    private static Shader rimShader(float w, float h) {
-        return new LinearGradient(0, 0, w * .35f, h,
-                new int[] {0x57FFFFFF, 0x0DFFFFFF, 0x08FFFFFF, 0x33FFFFFF},
+    private Shader rimShader(float w, float h) {
+        return new LinearGradient(0, 0, w * .35f, h, mLight
+                ? new int[] {0xF2FFFFFF, 0x48FFFFFF, 0x30FFFFFF, 0x91FFFFFF}
+                : new int[] {0x57FFFFFF, 0x0DFFFFFF, 0x08FFFFFF, 0x33FFFFFF},
                 new float[] {0, .35f, .7f, 1}, Shader.TileMode.CLAMP);
     }
 
@@ -1335,6 +1358,7 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
         private final List<AppIcon> mIcons = new ArrayList<>();
         private final Paint mFill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint mRim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint mEdge = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint mHandle = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final TextPaint mText = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         private final RectF mRect = new RectF();
@@ -1357,7 +1381,9 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
             setWillNotDraw(false);
             setClipChildren(false);
             mRim.setStyle(Paint.Style.STROKE);
-            mText.setColor(Color.WHITE);
+            mEdge.setStyle(Paint.Style.STROKE);
+            mEdge.setColor(mEdgeColor);
+            mText.setColor(mInk);
             mText.setTextAlign(Paint.Align.CENTER);
             mText.setTypeface(Typeface.create(Typeface.DEFAULT, 500, false));
             mHandle.setStrokeCap(Paint.Cap.ROUND);
@@ -1372,8 +1398,9 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
 
         void onUnitChanged() {
             mText.setTextSize(u(33));
-            mText.setShadowLayer(u(5), 0, u(1), 0x66000000);
+            if (!mLight) mText.setShadowLayer(u(5), 0, u(1), 0x66000000);
             mRim.setStrokeWidth(u(3));
+            mEdge.setStrokeWidth(u(3));
             mNameWidth = mRimW = -1;
             requestLayout();
         }
@@ -1701,7 +1728,13 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
             }
             float line = u(1.5f);
             mRect.inset(line, line);
-            if (mLent < 0) canvas.drawRoundRect(mRect, r - line, r - line, mRim);
+            if (mLent < 0) {
+                canvas.drawRoundRect(mRect, r - line, r - line, mRim);
+                if (mEdgeColor != 0) {
+                    mRect.inset(-2 * line, -2 * line);
+                    canvas.drawRoundRect(mRect, r + line, r + line, mEdge);
+                }
+            }
             if (mNameWidth != w) {
                 mNameWidth = w;
                 mName = TextUtils.ellipsize(mGroup.title, mText, w - u(44),
@@ -1729,13 +1762,13 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
             canvas.save();
             canvas.translate(u(MARGIN), u(MARGIN));
             mHandle.setStyle(Paint.Style.FILL);
-            mHandle.setColor(Color.WHITE);
+            mHandle.setColor(mInk);
             canvas.drawCircle(u(18), u(18), u(37) * mDrawnEdit, mHandle);
-            mHandle.setColor(0xFF2B2029);
+            mHandle.setColor(mLight ? Color.WHITE : DARK_INK);
             canvas.drawRect(u(3), u(15), u(33), u(21), mHandle);
             mHandle.setStyle(Paint.Style.STROKE);
             mHandle.setStrokeWidth(u(19));
-            mHandle.setColor(Color.WHITE);
+            mHandle.setColor(mInk);
             mHandle.setAlpha(Math.round(255 * mDrawnEdit));
             float arc = u(76);
             mRect.set(w - u(66) - arc, h - u(66) - arc, w - u(66) + arc, h - u(66) + arc);
@@ -2027,7 +2060,7 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
             super(context);
             mLabel = context.getText(R.string.grouped_drawer_search);
             setContentDescription(mLabel);
-            mText.setColor(Color.WHITE);
+            mText.setColor(mInk);
             mText.setTypeface(Typeface.create(Typeface.DEFAULT, 500, false));
         }
 
@@ -2041,10 +2074,10 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
             canvas.drawRoundRect(0, 0, w, h, h / 2, h / 2, mPaint);
             mPaint.setStyle(Paint.Style.STROKE);
             mPaint.setStrokeWidth(u(3));
-            mPaint.setColor(0x40FFFFFF);
+            mPaint.setColor(mLight ? 0xD9FFFFFF : 0x40FFFFFF);
             float line = u(1.5f);
             canvas.drawRoundRect(line, line, w - line, h - line, h / 2, h / 2, mPaint);
-            mPaint.setColor(Color.WHITE);
+            mPaint.setColor(mInk);
             mPaint.setStrokeWidth(u(5));
             mPaint.setStrokeCap(Paint.Cap.ROUND);
             boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
@@ -2065,7 +2098,7 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
 
         Dots(Context context) {
             super(context);
-            mPaint.setColor(Color.WHITE);
+            mPaint.setColor(mInk);
             setContentDescription(context.getText(R.string.grouped_drawer_menu));
         }
 
@@ -2082,10 +2115,12 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
         private final Paint mPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
         private final Rect mTo = new Rect();
         private Bitmap mPicture;
+        private final boolean mLight;
         private float mSearch;
 
-        Backdrop(Context context) {
+        Backdrop(Context context, boolean light) {
             super(context);
+            mLight = light;
             setAlpha(0);
         }
 
@@ -2111,8 +2146,8 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
         @Override
         protected void onDraw(Canvas canvas) {
             if (mPicture == null) {
-                // Live wallpaper: it stays visible through a dark pane.
-                canvas.drawColor(0xCC1A1418);
+                // Live wallpaper: it stays visible through a pane.
+                canvas.drawColor(mLight ? 0xCCFAF4F7 : 0xCC1A1418);
             } else {
                 mTo.set(0, 0, getWidth(), getHeight());
                 canvas.drawBitmap(mPicture, null, mTo, mPaint);

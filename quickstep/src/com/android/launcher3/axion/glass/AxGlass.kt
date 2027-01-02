@@ -26,6 +26,7 @@ import android.view.ViewTreeObserver
 import android.view.WindowManager
 import com.android.launcher3.AxDockBackground
 import com.android.launcher3.Launcher
+import com.android.launcher3.Utilities
 import com.android.launcher3.Workspace
 import com.android.launcher3.allapps.AxSmartDrawerManager
 import com.android.launcher3.dragndrop.DragView
@@ -48,6 +49,7 @@ import kotlin.math.roundToInt
 object AxGlass {
     private const val TAG = "AxGlass"
     private const val DEFAULT_TINT = 0x6B3E1A2E
+    private const val DEFAULT_LIGHT_TINT = 0x75FFF8FC
     private const val BEND_IN_MS = 180L
     private const val PRESS_IN_MS = 120L
     private const val PRESS_OUT_MS = 260L
@@ -254,7 +256,10 @@ object AxGlass {
             val ok = (wallpaper ?: AxGlassWallpaper(app).also { wallpaper = it })
                 .refresh(b.width(), b.height())
             if (ok && (AxSmartDrawerManager.isGrouped(app) || AxFolderStyle.isFull(app))) {
-                drawerBackdrop(app)
+                // The light one only where it is used, full screen folders are always dark.
+                val light = AxSmartDrawerManager.isGrouped(app) && !Utilities.isDarkTheme(app)
+                if (light) drawerBackdrop(app, true)
+                if (!light || AxFolderStyle.isFull(app)) drawerBackdrop(app, false)
             }
             ok
         } catch (t: Throwable) {
@@ -364,25 +369,30 @@ object AxGlass {
 
     private class Backdrop(val source: Bitmap, val picture: Bitmap, val tint: Int)
 
-    @Volatile private var backdrop: Backdrop? = null
+    @Volatile private var darkBackdrop: Backdrop? = null
+    @Volatile private var lightBackdrop: Backdrop? = null
 
     /**
-     * The blurred wallpaper for the grouped drawer, dark enough for white text. A small finished
-     * picture, so nothing is blurred while the drawer moves. Null while it is not ready and with a
-     * live wallpaper. Does not depend on the glass switch.
+     * The blurred wallpaper for the grouped drawer, dark enough for white text or, if [light],
+     * bright enough for dark text. A small finished picture, so nothing is blurred while the drawer
+     * moves. Null while it is not ready and with a live wallpaper. Does not depend on the glass
+     * switch.
      */
     @JvmStatic
-    fun drawerBackdrop(context: Context): Bitmap? {
+    fun drawerBackdrop(context: Context, light: Boolean): Bitmap? {
         val source = wallpaper(context)?.takeIf { !it.isLive }?.frosted ?: return null
-        return makeBackdrop(source).picture
+        return makeBackdrop(source, light).picture
     }
 
     /** Colour of the cards on [drawerBackdrop]. */
     @JvmStatic
-    fun drawerTint(): Int = backdrop?.tint ?: DEFAULT_TINT
+    fun drawerTint(light: Boolean): Int =
+        if (light) lightBackdrop?.tint ?: DEFAULT_LIGHT_TINT
+        else darkBackdrop?.tint ?: DEFAULT_TINT
 
-    private fun makeBackdrop(source: Bitmap): Backdrop {
-        backdrop?.let { if (it.source === source) return it }
+    private fun makeBackdrop(source: Bitmap, light: Boolean): Backdrop {
+        val old = if (light) lightBackdrop else darkBackdrop
+        if (old != null && old.source === source) return old
         val wide = ((wallpaper?.extra ?: 0f) * AxGlassWallpaper.SOFT_SCALE).roundToInt()
             .coerceIn(0, source.width - 1)
         val w = source.width - wide
@@ -399,14 +409,24 @@ object AxGlass {
             b += Color.blue(p)
         }
         val mean = Color.rgb(r / 256, g / 256, b / 256)
-        // A bright wallpaper needs more shade below white text than a dark one.
-        val shade = (0.2f + (Color.luminance(mean) - 0.12f) * 0.9f).coerceIn(0.2f, 0.62f)
-        Canvas(picture).drawColor(Color.argb((shade * 255).roundToInt(), 18, 12, 16))
+        val luminance = Color.luminance(mean)
         val hsv = FloatArray(3)
         Color.colorToHSV(mean, hsv)
+        if (light) {
+            // A dark wallpaper needs more white below dark text than a bright one.
+            val wash = (0.72f - luminance * 0.3f).coerceIn(0.56f, 0.72f)
+            Canvas(picture).drawColor(Color.argb((wash * 255).roundToInt(), 255, 250, 253))
+            hsv[1] = (hsv[1] * 0.1f).coerceAtMost(0.06f)
+            hsv[2] = 1f
+            return Backdrop(source, picture, Color.HSVToColor(0x75, hsv))
+                .also { lightBackdrop = it }
+        }
+        // A bright wallpaper needs more shade below white text than a dark one.
+        val shade = (0.2f + (luminance - 0.12f) * 0.9f).coerceIn(0.2f, 0.62f)
+        Canvas(picture).drawColor(Color.argb((shade * 255).roundToInt(), 18, 12, 16))
         hsv[1] = (hsv[1] * 1.1f).coerceAtMost(0.58f)
         hsv[2] = 0.24f
-        return Backdrop(source, picture, Color.HSVToColor(0x6B, hsv)).also { backdrop = it }
+        return Backdrop(source, picture, Color.HSVToColor(0x6B, hsv)).also { darkBackdrop = it }
     }
 
     /** For callers without a context. */
@@ -531,7 +551,7 @@ object AxGlass {
     fun drawFullBackdrop(canvas: Canvas, view: View, alpha: Float) {
         val a = (alpha.coerceIn(0f, 1f) * 255).roundToInt()
         if (a == 0) return
-        val picture = drawerBackdrop(view.context)
+        val picture = drawerBackdrop(view.context, false)
         if (picture == null) {
             canvas.drawColor(Color.argb(a * 0xD8 / 255, 18, 12, 16))
             return

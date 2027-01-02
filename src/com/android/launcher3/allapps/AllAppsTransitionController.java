@@ -34,6 +34,7 @@ import static com.android.launcher3.states.StateAnimationConfig.ANIM_VERTICAL_PR
 import static com.android.launcher3.util.SystemUiController.FLAG_DARK_NAV;
 import static com.android.launcher3.util.SystemUiController.FLAG_DARK_STATUS;
 import static com.android.launcher3.util.SystemUiController.FLAG_LIGHT_NAV;
+import static com.android.launcher3.util.SystemUiController.FLAG_LIGHT_STATUS;
 import static com.android.launcher3.util.SystemUiController.UI_STATE_ALL_APPS;
 
 import android.animation.Animator;
@@ -54,6 +55,7 @@ import com.android.launcher3.Flags;
 import com.android.launcher3.Launcher;
 import com.android.launcher3.LauncherState;
 import com.android.launcher3.R;
+import com.android.launcher3.Utilities;
 import com.android.launcher3.anim.AnimatedFloat;
 import com.android.launcher3.anim.PendingAnimation;
 import com.android.launcher3.anim.PropertySetter;
@@ -171,6 +173,8 @@ public class AllAppsTransitionController
     private final Launcher mLauncher;
     private final AnimatedFloat mAllAppScale = new AnimatedFloat(this::onScaleProgressChanged);
     private final int mNavScrimFlag;
+    /** The grouped drawer is light or dark like the theme, whatever the wallpaper is. */
+    private final int mGroupedBarFlags;
 
     @Nullable private Animator.AnimatorListener mAllAppsSearchBackAnimationListener;
 
@@ -206,6 +210,8 @@ public class AllAppsTransitionController
         mShouldShowAllAppsOnSheet = dp.shouldShowAllAppsOnSheet();
         mNavScrimFlag = Themes.getAttrBoolean(l, R.attr.isMainColorDark)
                 ? FLAG_DARK_NAV : FLAG_LIGHT_NAV;
+        mGroupedBarFlags = Utilities.isDarkTheme(l)
+                ? FLAG_DARK_NAV | FLAG_DARK_STATUS : FLAG_LIGHT_NAV | FLAG_LIGHT_STATUS;
 
         setShiftRange(dp.allAppsShiftRange);
         mAllAppScale.value = 1;
@@ -257,7 +263,7 @@ public class AllAppsTransitionController
                 && mLauncher.getAppsView().getNavBarScrimHeight() > 0;
         if (grouped) {
             mLauncher.getSystemUiController().updateUiState(UI_STATE_ALL_APPS,
-                    progress < .5f ? FLAG_DARK_NAV | FLAG_DARK_STATUS : 0);
+                    progress < .5f ? mGroupedBarFlags : 0);
             return;
         }
         mLauncher.getSystemUiController().updateUiState(

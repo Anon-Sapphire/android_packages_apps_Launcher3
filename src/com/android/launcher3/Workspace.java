@@ -1343,6 +1343,9 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
 
         super.onPageBeginTransition();
         updateChildrenLayersEnabled();
+        if (mHomeClock != null) {
+            mHomeClock.setSwiped(true);
+        }
     }
 
     protected void onPageEndTransition() {
@@ -1350,6 +1353,9 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
         updatePageAlphaValues();
         super.onPageEndTransition();
         updateChildrenLayersEnabled();
+        if (mHomeClock != null) {
+            mHomeClock.setSwiped(false);
+        }
 
         if (mDragController.isDragging()) {
             if (workspaceInModalState()) {

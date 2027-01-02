@@ -19,8 +19,14 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.res.Configuration;
 import android.database.ContentObserver;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.ColorSpace;
 import android.graphics.Matrix;
+import android.graphics.Paint;
 import android.graphics.PixelFormat;
+import android.graphics.RectF;
+import android.hardware.HardwareBuffer;
 import android.net.Uri;
 import android.os.Binder;
 import android.os.Bundle;
@@ -140,6 +146,13 @@ public final class HomeClockView extends SurfaceView
     private boolean mUnlocking;
     private long mUnlockStartTime;
     private long mUnlockDuration;
+
+    /** The clock while the pages are swiped. Its own layer is hidden meanwhile. */
+    private Bitmap mPicture;
+    private final RectF mPictureArea = new RectF();
+    private final Paint mPicturePaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private float mPictureAlpha;
+    private int mPictureToken;
 
     public HomeClockView(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -348,6 +361,46 @@ public final class HomeClockView extends SurfaceView
         updateClockAlpha();
     }
 
+    /**
+     * Draws the clock as a picture of this window as long as the pages are swiped. One more layer
+     * than the screen can put together on its own would be work for the GPU in every frame.
+     */
+    public void setSwiped(boolean swiped) {
+        dropPicture();
+        Connection connection = mConnection;
+        if (!swiped || !mAttached || !mEnabled || !mHostReady || connection == null
+                || mStateTransitionRunning) return;
+        int token = mPictureToken;
+        UI_HELPER_EXECUTOR.execute(() -> {
+            RectF area = new RectF();
+            Bitmap picture = connection.getPicture(area);
+            if (picture == null) return;
+            MAIN_EXECUTOR.execute(() -> {
+                if (token != mPictureToken || mConnection != connection) return;
+                mPicture = picture;
+                mPictureArea.set(area);
+                updateClockAlpha();
+                invalidate();
+            });
+        });
+    }
+
+    private void dropPicture() {
+        mPictureToken++;
+        if (mPicture == null) return;
+        mPicture = null;
+        updateClockAlpha();
+        invalidate();
+    }
+
+    @Override
+    protected void dispatchDraw(Canvas canvas) {
+        super.dispatchDraw(canvas);
+        if (mPicture == null || mPictureAlpha <= 0f) return;
+        mPicturePaint.setAlpha(Math.round(mPictureAlpha * 255f));
+        canvas.drawBitmap(mPicture, null, mPictureArea, mPicturePaint);
+    }
+
     public void onWorkspacePageChanged() {
         if (mAttached && mEnabled) {
             updateClockAlpha();
@@ -496,7 +549,10 @@ public final class HomeClockView extends SurfaceView
                 ? mDrawerProgress * mDrawerProgress * (3f - 2f * mDrawerProgress) : 1f;
         float baseAlpha = drawerAlpha * mStateAlpha * Math.max(0f, Math.min(1f, contentAlpha));
         float alpha = baseAlpha * Math.max(0f, Math.min(1f, pageAlpha));
-        applySurfaceAlpha(mHostReady ? alpha : 0f);
+        float shownAlpha = mHostReady ? alpha : 0f;
+        applySurfaceAlpha(mPicture == null ? shownAlpha : 0f);
+        if (mPicture != null && mPictureAlpha != shownAlpha) invalidate();
+        mPictureAlpha = shownAlpha;
         boolean visible = mHostReady && (Math.round(alpha * 255f) > 0
                 || (mStateTransitionRunning && pageAlpha > 0f)
                 || (pageTransitioning && Math.round(baseAlpha * 255f) > 0));
@@ -575,6 +631,7 @@ public final class HomeClockView extends SurfaceView
     @Override
     public void onStateTransitionStart(LauncherState toState) {
         mStateTransitionRunning = true;
+        dropPicture();
         if (!mStateAlphaAnimating) setState(toState);
         updateVisibility(toState);
     }
@@ -750,6 +807,11 @@ public final class HomeClockView extends SurfaceView
 
     private void releaseClock(boolean cancelUnlock) {
         mGeneration++;
+        mPictureToken++;
+        if (mPicture != null) {
+            mPicture = null;
+            invalidate();
+        }
         mRequested = false;
         mHandler.removeCallbacks(mRetry);
         clearChildSurfacePackage();
@@ -793,6 +855,28 @@ public final class HomeClockView extends SurfaceView
                 client.call("visibility", null, request);
             } catch (Exception e) {
                 Log.w(TAG, "Cannot update the home clock visibility", e);
+            }
+        }
+
+        Bitmap getPicture(RectF area) {
+            if (closed) return null;
+            try {
+                Bundle request = new Bundle();
+                request.putBinder("lifecycle", lifetime);
+                request.putBinder("renderer", renderer);
+                Bundle result = client.call("picture", null, request);
+                RectF place = result == null ? null : result.getParcelable("area", RectF.class);
+                HardwareBuffer buffer = result == null ? null
+                        : result.getParcelable("picture", HardwareBuffer.class);
+                if (buffer == null) return null;
+                try (buffer) {
+                    if (place == null || place.isEmpty()) return null;
+                    area.set(place);
+                    return Bitmap.wrapHardwareBuffer(buffer, ColorSpace.get(ColorSpace.Named.SRGB));
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "Cannot get a picture of the home clock", e);
+                return null;
             }
         }
 

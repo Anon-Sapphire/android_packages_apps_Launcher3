@@ -51,6 +51,7 @@ import com.android.launcher3.Insettable;
 import com.android.launcher3.LauncherPrefs;
 import com.android.launcher3.R;
 import com.android.launcher3.axion.glass.AxGlass;
+import com.android.launcher3.icons.BitmapInfo;
 import com.android.launcher3.model.data.AppInfo;
 import com.android.launcher3.touch.ItemClickHandler;
 import com.android.launcher3.touch.ItemLongClickListener;
@@ -1302,6 +1303,8 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
         final Spring alpha;
         String key;
         AppInfo app;
+        // The model puts a new icon into the same AppInfo, e.g. when the icon pack changes.
+        BitmapInfo bitmap;
         float centerX;
         float centerY;
 
@@ -1432,9 +1435,11 @@ final class AxDrawerBoard extends ViewGroup implements Insettable {
                     icon.alpha.jump(mSizing ? 0 : mSlot[3]);
                 }
                 AppIcon icon = mIcons.get(i);
-                if (app != null && (icon.app != app || !key.equals(icon.key))) {
+                if (app != null && (icon.app != app || icon.bitmap != app.bitmap
+                        || !key.equals(icon.key))) {
                     icon.key = key;
                     icon.app = app;
+                    icon.bitmap = app.bitmap;
                     icon.view.applyFromApplicationInfo(app);
                 }
             }

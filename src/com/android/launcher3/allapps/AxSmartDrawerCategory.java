@@ -15,6 +15,7 @@
  */
 package com.android.launcher3.allapps;
 
+import com.android.launcher3.icons.BitmapInfo;
 import com.android.launcher3.model.data.AppInfo;
 
 import java.util.List;
@@ -30,12 +31,15 @@ public final class AxSmartDrawerCategory {
     private final String mId;
     private final CharSequence mTitle;
     private final List<AppInfo> mApps;
+    // The model puts a new icon into the same AppInfo, so the apps alone do not show a change.
+    private final List<BitmapInfo> mIcons;
     private final int mType;
 
     AxSmartDrawerCategory(String id, CharSequence title, List<AppInfo> apps, int type) {
         mId = id;
         mTitle = title;
         mApps = List.copyOf(apps);
+        mIcons = mApps.stream().map(app -> app.bitmap).toList();
         mType = type;
     }
 
@@ -74,7 +78,8 @@ public final class AxSmartDrawerCategory {
         return mType == other.mType
                 && Objects.equals(mId, other.mId)
                 && Objects.equals(mTitle, other.mTitle)
-                && Objects.equals(mApps, other.mApps);
+                && Objects.equals(mApps, other.mApps)
+                && Objects.equals(mIcons, other.mIcons);
     }
 
     @Override

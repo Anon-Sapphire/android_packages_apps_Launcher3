@@ -19,6 +19,7 @@ import static com.android.launcher3.LauncherSettings.Favorites.CONTAINER_ALL_APP
 
 import android.content.Context;
 
+import com.android.launcher3.icons.BitmapInfo;
 import com.android.launcher3.model.data.AppInfo;
 import com.android.launcher3.model.data.FolderInfo;
 import com.android.launcher3.model.data.WorkspaceItemInfo;
@@ -31,11 +32,14 @@ public final class AllAppsFolderInfo {
     private final int mId;
     private final CharSequence mTitle;
     private final List<AppInfo> mApps;
+    // The model puts a new icon into the same AppInfo, so the apps alone do not show a change.
+    private final List<BitmapInfo> mIcons;
 
     public AllAppsFolderInfo(int id, CharSequence title, List<AppInfo> apps) {
         mId = id;
         mTitle = title;
         mApps = List.copyOf(apps);
+        mIcons = mApps.stream().map(app -> app.bitmap).toList();
     }
 
     public int getId() {
@@ -74,7 +78,8 @@ public final class AllAppsFolderInfo {
         }
         return mId == other.mId
                 && Objects.equals(mTitle, other.mTitle)
-                && Objects.equals(mApps, other.mApps);
+                && Objects.equals(mApps, other.mApps)
+                && Objects.equals(mIcons, other.mIcons);
     }
 
     @Override

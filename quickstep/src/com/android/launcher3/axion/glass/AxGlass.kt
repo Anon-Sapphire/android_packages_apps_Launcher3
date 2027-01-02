@@ -124,6 +124,7 @@ object AxGlass {
     private var pressX = 0f
     private var pressY = 0f
     private var pressAnimator: ValueAnimator? = null
+    private var pressFades = false
 
     /**
      * The glass below the finger lights up. Sees every touch of the launcher window and takes none.
@@ -157,7 +158,9 @@ object AxGlass {
             MotionEvent.ACTION_MOVE -> if (pressGlass != null) {
                 pressX = ev.rawX
                 pressY = ev.rawY
-                applyPress()
+                if (!pressFades) {
+                    if (isSwiped(pressView)) animatePress(0f, PRESS_OUT_MS) else applyPress()
+                }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
                 if (pressGlass != null) animatePress(0f, PRESS_OUT_MS)
@@ -166,6 +169,7 @@ object AxGlass {
 
     private fun animatePress(target: Float, time: Long) {
         pressAnimator?.cancel()
+        pressFades = target == 0f
         pressAnimator = ValueAnimator.ofFloat(pressAmount, target).apply {
             duration = time
             addUpdateListener {
@@ -177,6 +181,16 @@ object AxGlass {
                 }
             }
             start()
+        }
+    }
+
+    /** The light would draw the picture of a swiped page again in each frame, so it goes out. */
+    private fun isSwiped(view: View?): Boolean {
+        var page = view ?: return false
+        while (true) {
+            val parent = page.parent as? View ?: return false
+            if (parent is Workspace<*>) return parent.isPageInTransition()
+            page = parent
         }
     }
 

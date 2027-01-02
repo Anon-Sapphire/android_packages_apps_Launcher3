@@ -1795,9 +1795,20 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
         return mLauncher.getStateManager().getState().hasFlag(FLAG_WORKSPACE_ICONS_CAN_BE_DRAGGED);
     }
 
+    /**
+     * While the pages are swiped each one is a finished picture. Else all its icons, labels and
+     * widgets are drawn again in every frame.
+     */
     private void updateChildrenLayersEnabled() {
-        if (mChildrenLayersEnabled) {
-            mChildrenLayersEnabled = false;
+        boolean enabled = isPageInTransition() && !mIsSwitchingState
+                && !mDragController.isDragging();
+        if (enabled == mChildrenLayersEnabled) {
+            return;
+        }
+        mChildrenLayersEnabled = enabled;
+        if (enabled) {
+            enableHwLayersOnVisiblePages();
+        } else {
             for (int i = 0; i < getPageCount(); i++) {
                 final CellLayout cl = (CellLayout) getChildAt(i);
                 cl.enableHardwareLayer(false);
